@@ -158,6 +158,12 @@ export interface Forge {
    * the meantime makes the Run Merged instead. If the pull request cannot be read or closed, the Run is left as it was.
    */
   abandonRun(runId: number): Promise<RunDetail>;
+  /**
+   * The human's Take over: Autopilot is off for the rest of the Run, one way. A decision the Orchestrator is working on is
+   * cancelled (a late answer is discarded) and the open Gate it was deciding waits for the human, who is told as for any Gate.
+   * Throws a RunNotFoundError for an unknown Run and a RunStateError for a Run not on Autopilot or already over.
+   */
+  takeOverRun(runId: number): Promise<RunDetail>;
   /** One pass of merge and close detection: Approved Runs whose pull request was merged or closed on GitHub follow it. */
   checkPullRequests(): Promise<void>;
   /** One pass over Paused Runs: those whose reset time has passed restart their current Step. */
@@ -302,6 +308,7 @@ function toRun(r: Record<string, any>): Run {
     createdAt: r.created_at,
     archivedAt: r.archived_at,
     autopilot: r.autopilot ?? null,
+    takenOverAt: r.taken_over_at ?? null,
   };
 }
 
@@ -376,7 +383,7 @@ function toGate(r: Record<string, any>, actions: GateAction[]): Gate {
   };
 }
 
-const RUN_COLUMNS = "id, project_id, workflow, iteration, title, task, tracker_ref, review_mode, state, branch, worktree_path, base_branch, pr_number, pr_url, resume_at, created_at, archived_at, autopilot";
+const RUN_COLUMNS = "id, project_id, workflow, iteration, title, task, tracker_ref, review_mode, state, branch, worktree_path, base_branch, pr_number, pr_url, resume_at, created_at, archived_at, autopilot, taken_over_at";
 /** The same columns, read through the alias `r` in a query that joins another table. */
 const RUN_COLUMNS_OF_R = RUN_COLUMNS.split(", ").map((c) => `r.${c}`).join(", ");
 
@@ -511,7 +518,11 @@ export function createForge(deps: ForgeDeps): Forge {
       const { actions, redo } = await withRedo(await gateOf(rows[0]));
       return { actions, redo };
     },
-    decide: (input, by) => decide(input, by),
+    decide: async (input, by) => {
+      const { rows } = await pool.query("SELECT run_id FROM gates WHERE id = $1", [input.gateId]);
+      if (!rows[0]) return decide(input, by);
+      return exclusively(Number(rows[0].run_id), () => decide(input, by));
+    },
     handedBack: (runId, gate, reason) => notifyRun(runId, gate.kind === "escalation" ? `Escalation handed back by the Orchestrator (${reason.replace(/_/g, " ")})` : `${gate.kind} Gate open (the Orchestrator handed it back)`),
     pause: (runId, resetsAt) => pause(runId, resetsAt, "waiting"),
   });
@@ -549,8 +560,11 @@ export function createForge(deps: ForgeDeps): Forge {
     // On Autopilot the Orchestrator answers the Gates it is given: the human is told only if it hands one back.
     const { rows } = await pool.query("SELECT autopilot FROM runs WHERE id = $1", [runId]);
     if (delegates(rows[0]?.autopilot ?? null, kind)) return delegateGate(Number(opened.rows[0].id));
-    await notifyRun(runId, kind === "escalation" ? `Escalation: ${reason}` : `${kind} Gate open`);
+    await notifyGateOpen(runId, kind, reason);
   }
+
+  /** Tells the human a Gate waits for them. */
+  const notifyGateOpen = (runId: number, kind: GateKind, reason: string) => notifyRun(runId, kind === "escalation" ? `Escalation: ${reason}` : `${kind} Gate open`);
 
   /** Has the Orchestrator decide a Gate in the background (tracked, so `whenIdle` waits for it). */
   function delegateGate(gateId: number) {
@@ -863,6 +877,42 @@ export function createForge(deps: ForgeDeps): Forge {
     return forge.getRun(runId);
   }
 
+  /** Take over and an Orchestrator's decision on one Run never interleave: the decision checks Autopilot is still on, then lands, before a Take over can change it. */
+  const takeOverLocks = new Map<number, Promise<unknown>>();
+  function exclusively<T>(runId: number, job: () => Promise<T>): Promise<T> {
+    const result = (takeOverLocks.get(runId) ?? Promise.resolve()).catch(() => {}).then(job);
+    const tail = result.catch(() => {});
+    takeOverLocks.set(runId, tail);
+    void tail.then(() => takeOverLocks.get(runId) === tail && takeOverLocks.delete(runId));
+    return result;
+  }
+
+  async function takeOver(runId: number): Promise<RunDetail> {
+    return exclusively(runId, () => takeOverNow(runId));
+  }
+
+  async function takeOverNow(runId: number): Promise<RunDetail> {
+    // One statement decides: the Run is on Autopilot and not over, or nothing changes. A second Take over finds it already off.
+    const { rows } = await pool.query(
+      `WITH before AS (SELECT id, autopilot FROM runs WHERE id = $1 FOR UPDATE)
+       UPDATE runs SET autopilot = NULL, taken_over_at = now(), updated_at = now() FROM before
+       WHERE runs.id = before.id AND before.autopilot IS NOT NULL AND NOT (runs.state = ANY($2)) RETURNING before.autopilot`,
+      [runId, OVER],
+    );
+    if (!rows[0]) {
+      const run = (await pool.query("SELECT state, autopilot FROM runs WHERE id = $1", [runId])).rows[0];
+      if (!run) throw new RunNotFoundError(`No Run ${runId}.`);
+      if (OVER.includes(run.state)) throw new RunStateError(`Run ${runId} is already ${run.state}.`);
+      throw new RunStateError(`Run ${runId} is not on Autopilot.`);
+    }
+    orchestrator.cancelRun(runId);
+    changed(runId);
+    // A Gate the Orchestrator was still deciding was held back from the human: it waits for them now, like any Gate.
+    const open = (await pool.query("SELECT kind, reason, handed_back_reason FROM gates WHERE run_id = $1 AND decided_at IS NULL ORDER BY id DESC LIMIT 1", [runId])).rows[0];
+    if (open && !open.handed_back_reason && delegates(rows[0].autopilot, open.kind)) await notifyGateOpen(runId, open.kind, open.reason);
+    return forge.getRun(runId);
+  }
+
   /** The Runner's Quota ran out: the Run waits for the reset, keeping its slot. */
   async function pause(runId: number, resetsAt: Date | null, from: "running" | "waiting" = "running") {
     const resumeAt = resetsAt ?? new Date(now().getTime() + QUOTA_RETRY_MS);
@@ -1069,6 +1119,10 @@ export function createForge(deps: ForgeDeps): Forge {
     if (!rows[0]) throw new GateError(`No Gate ${gateId}.`);
     const gate = await gateOf(rows[0]);
     if (gate.decidedAt) throw new GateError(`Gate ${gateId} is already decided.`);
+    // A late answer of the Orchestrator, after the human took the Run over, is discarded.
+    if (who.by === "orchestrator" && !(await pool.query("SELECT 1 FROM runs WHERE id = $1 AND autopilot IS NOT NULL", [gate.runId])).rowCount) {
+      throw new GateError(`Gate ${gateId} is already decided: the human took the Run over.`);
+    }
     const kind = gateKinds.get(gate.kind)!;
     if (!allows(kind, action, gate.actions)) throw new GateError(refusal(kind, action, gate.actions));
     // The kind validates the decision and says where the Run goes; the core carries it out.
@@ -1417,6 +1471,8 @@ export function createForge(deps: ForgeDeps): Forge {
     },
 
     abandonRun: abandon,
+
+    takeOverRun: takeOver,
 
     async checkPullRequests() {
       const { rows } = await pool.query(

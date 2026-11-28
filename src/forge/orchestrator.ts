@@ -238,7 +238,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
 
   async function handBack(row: Record<string, any>, reason: HandBackReason, recommendation: string | null) {
     const { rows } = await pool.query(
-      "UPDATE gates SET handed_back_reason = $2, handed_back_recommendation = $3 WHERE id = $1 AND decided_at IS NULL RETURNING id",
+      `UPDATE gates SET handed_back_reason = $2, handed_back_recommendation = $3
+       WHERE id = $1 AND decided_at IS NULL AND EXISTS (SELECT 1 FROM runs WHERE runs.id = gates.run_id AND runs.autopilot IS NOT NULL) RETURNING id`,
       [row.gate_id, reason, recommendation],
     );
     if (!rows[0]) return;

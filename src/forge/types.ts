@@ -149,6 +149,8 @@ export interface Run {
   archivedAt: Date | null;
   /** The Autopilot settings the Run was launched with; null for a Run the human answers themself. */
   autopilot: AutopilotSettings | null;
+  /** When the human took the Run over, ending Autopilot for the rest of it; null when they did not. */
+  takenOverAt: Date | null;
 }
 
 export interface StepAttempt {

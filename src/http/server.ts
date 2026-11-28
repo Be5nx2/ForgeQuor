@@ -236,6 +236,13 @@ export async function createServer(deps: {
       return reply.code(e instanceof RunNotFoundError ? 404 : e instanceof RunStateError ? 409 : 502).send({ error: e.message });
     }
   });
+  app.post<{ Params: { id: string } }>("/api/runs/:id/take-over", async (req, reply) => {
+    try {
+      return await deps.forge.takeOverRun(Number(req.params.id));
+    } catch (e: any) {
+      return reply.code(e instanceof RunNotFoundError ? 404 : e instanceof RunStateError ? 409 : 502).send({ error: e.message });
+    }
+  });
   // An Asset's image: the ids pick what the Forge core recorded, the request never names a path.
   app.get<{ Params: { runId: string; assetId: string }; Querystring: { version?: string; replaced?: string } }>("/api/runs/:runId/assets/:assetId/image", async (req, reply) => {
     const { runId, assetId } = req.params;

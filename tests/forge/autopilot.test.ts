@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type pg from "pg";
-import { createForge, type Forge, type Project, type RunDetail } from "../../src/forge/forge.js";
+import { createForge, RunNotFoundError, RunStateError, type Forge, type Project, type RunDetail } from "../../src/forge/forge.js";
 import type { StepRequest, StepResult } from "../../src/runner/runner.js";
 import { createTestDatabase } from "../harness/database.js";
 import { createFakeCodeHost } from "../harness/fake-codehost.js";
@@ -392,5 +392,130 @@ describe("launching on Autopilot", () => {
   it("lists the Orchestrator among the Team's seats: Claude, Opus, high effort", async () => {
     const seat = (await forge.team()).seats.find((s) => s.seat === "orchestrator");
     expect(seat).toMatchObject({ runner: { value: "claude", source: "default" }, model: { value: "opus", source: "default" }, effort: { value: "high", source: "default" } });
+  });
+});
+
+describe("Take over", () => {
+  /** A Run whose Orchestrator is still working on the final Gate: `release` lets its answer come, `calls` is what it was given. */
+  async function inDecision(p: Project, late: Record<string, unknown> = reject("Too late.")) {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let stopped = false;
+    team([
+      async (step) => {
+        step.signal?.addEventListener("abort", () => (stopped = true));
+        await held;
+        return { status: "succeeded", summary: JSON.stringify(late) };
+      },
+    ]);
+    const started = await forge.startRun({ projectId: p.id, workflow: "bugfix", task: "Fix it.", autopilot: { enabled: true } } as any);
+    await until(async () => {
+      expect(orchestratorCalls()).toHaveLength(1);
+    });
+    return { id: started.id, release, wasStopped: () => stopped };
+  }
+
+  it("turns Autopilot off, stops the decision in progress and leaves the Gate waiting for the human, who is told", async () => {
+    const p = await project();
+    const { id, release, wasStopped } = await inDecision(p);
+    expect(notifier.sent).toEqual([]);
+
+    const taken = await forge.takeOverRun(id);
+
+    expect(taken.autopilot).toBeNull();
+    expect(taken.state).toBe("waiting");
+    expect(wasStopped()).toBe(true);
+    expect(finalGates(taken)).toMatchObject([{ decision: null, decidedBy: "human", handedBack: null }]);
+    expect(notifier.sent.map((n) => n.message)).toEqual([`Run #${id} "${taken.title}": final Gate open`]);
+    expect((await forge.listOpenGates()).filter((g) => g.runId === id).map((g) => g.id)).toEqual([finalGates(taken)[0]!.id]);
+    release();
+    await forge.whenIdle();
+  });
+
+  it("discards an answer that comes late, even from an Orchestrator that ignored the stop", async () => {
+    const p = await project();
+    const { id, release } = await inDecision(p, approve("Late."));
+    await forge.takeOverRun(id);
+
+    release();
+    await forge.whenIdle();
+
+    const run = await forge.getRun(id);
+    expect(run.state).toBe("waiting");
+    expect(finalGates(run)).toMatchObject([{ decision: null, decidedBy: "human", handedBack: null }]);
+    expect(notifier.sent).toHaveLength(1);
+  });
+
+  it("lets the human decide the Gate, and opens the later Gates for the human too", async () => {
+    const p = await project();
+    const { id, release } = await inDecision(p);
+    const taken = await forge.takeOverRun(id);
+
+    await forge.decideGate({ gateId: finalGates(taken)[0]!.id, action: "reject", feedback: "Cover the second jump." });
+    release();
+    await forge.whenIdle();
+
+    const run = await forge.getRun(id);
+    expect(run.state).toBe("waiting");
+    expect(run.iteration).toBe(2);
+    expect(finalGates(run).map((g) => [g.decision, g.decidedBy])).toEqual([["reject", "human"], [null, "human"]]);
+    expect(orchestratorCalls()).toHaveLength(1);
+    expect(notifier.sent.map((n) => n.message)).toEqual([expect.stringContaining("final Gate open"), expect.stringContaining("final Gate open")]);
+    await forge.decideGate({ gateId: finalGates(run)[1]!.id, action: "approve" });
+    // The human is the one merging and deciding: no "waiting for your merge" notification either.
+    expect(notifier.sent).toHaveLength(2);
+    expect(await forge.getRun(id)).toMatchObject({ state: "approved" });
+  });
+
+  it("does not tell the human again about a Gate they were already told about", async () => {
+    const p = await project();
+    team([approve()]);
+    const kept = await autopilotRun(p, { enabled: true, keepHuman: ["final"] });
+    expect(notifier.sent).toHaveLength(1);
+
+    const taken = await forge.takeOverRun(kept.id);
+
+    expect(taken.autopilot).toBeNull();
+    expect(notifier.sent).toHaveLength(1);
+    expect(orchestratorCalls()).toHaveLength(0);
+  });
+
+  it("is refused for an unknown Run, a Run not on Autopilot, a Run that ended, and a second time", async () => {
+    const p = await project();
+    team([approve()]);
+    await expect(forge.takeOverRun(999999)).rejects.toBeInstanceOf(RunNotFoundError);
+
+    const plain = await forge.startRun({ projectId: p.id, workflow: "bugfix", task: "Fix it." });
+    await forge.whenIdle();
+    await expect(forge.takeOverRun(plain.id)).rejects.toBeInstanceOf(RunStateError);
+
+    const { id, release } = await inDecision(p);
+    await forge.takeOverRun(id);
+    await expect(forge.takeOverRun(id)).rejects.toBeInstanceOf(RunStateError);
+    release();
+    await forge.whenIdle();
+
+    const delegated = await forge.startRun({ projectId: p.id, workflow: "bugfix", task: "Fix it.", autopilot: { enabled: true, keepHuman: ["final"] } } as any);
+    await forge.whenIdle();
+    await forge.abandonRun(delegated.id);
+    await expect(forge.takeOverRun(delegated.id)).rejects.toBeInstanceOf(RunStateError);
+  });
+
+  it("keeps the Delegated Decisions made before it in the Gate history", async () => {
+    const p = await project();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    team([reject("Add a test."), async () => (await held, { status: "succeeded", summary: JSON.stringify(approve()) })]);
+    const started = await forge.startRun({ projectId: p.id, workflow: "bugfix", task: "Fix it.", autopilot: { enabled: true } } as any);
+    await until(async () => {
+      expect(orchestratorCalls()).toHaveLength(2);
+    });
+
+    const taken = await forge.takeOverRun(started.id);
+    release();
+    await forge.whenIdle();
+
+    expect(finalGates(await forge.getRun(started.id)).map((g) => [g.decision, g.decidedBy])).toEqual([["reject", "orchestrator"], [null, "human"]]);
+    expect(taken.takenOverAt).toBeInstanceOf(Date);
   });
 });

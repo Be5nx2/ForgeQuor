@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { InvalidAutopilotError, type Forge } from "../../src/forge/forge.js";
+import { InvalidAutopilotError, RunNotFoundError, RunStateError, type Forge } from "../../src/forge/forge.js";
 import { createServer } from "../../src/http/server.js";
 
 let close: (() => Promise<void>) | undefined;
@@ -49,5 +49,34 @@ describe("GET /api/team", () => {
     const res = await fetch(`${address}/api/team`);
 
     expect((await res.json()).seats).toEqual([seat]);
+  });
+});
+
+describe("POST /api/runs/:id/take-over", () => {
+  const take = (address: string, id: number) => fetch(`${address}/api/runs/${id}/take-over`, { method: "POST" });
+
+  it("takes the Run over and answers with its detail", async () => {
+    const taken: number[] = [];
+    const address = await serve({ takeOverRun: async (id) => (taken.push(id), { id, autopilot: null } as never) });
+
+    const res = await take(address, 7);
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ id: 7, autopilot: null });
+    expect(taken).toEqual([7]);
+  });
+
+  it("answers 404 for an unknown Run", async () => {
+    const address = await serve({ takeOverRun: async () => { throw new RunNotFoundError("No Run 9."); } });
+    const res = await take(address, 9);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "No Run 9." });
+  });
+
+  it("answers 409 for a Run not on Autopilot or already over", async () => {
+    const address = await serve({ takeOverRun: async () => { throw new RunStateError("Run 3 is not on Autopilot."); } });
+    const res = await take(address, 3);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "Run 3 is not on Autopilot." });
   });
 });
