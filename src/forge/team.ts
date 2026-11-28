@@ -1,7 +1,7 @@
 import type pg from "pg";
 import { effortProblem, type RunnerCatalog } from "../runner/catalog.js";
 import { InvalidInputError, InvalidSeatError, SeatLockedError } from "./errors.js";
-import { DEFAULT_RUNNERS, RUNNER_NAMES, SEAT_NAMES, seatVariable, type RunnerName, type SeatName, type SeatSetting, type SeatSettings } from "./seats.js";
+import { DEFAULT_EFFORTS, DEFAULT_MODELS, DEFAULT_RUNNERS, RUNNER_NAMES, SEAT_NAMES, seatVariable, type RunnerName, type SeatName, type SeatSetting, type SeatSettings } from "./seats.js";
 
 export type SettingSource = "env" | "team" | "default";
 
@@ -45,7 +45,10 @@ export function effectiveSeats(env: SeatSettings, team: SeatSettings): TeamSeat[
       if (fromTeam) return { value: fromTeam, source: "team" };
       return { value: fallback, source: "default" };
     };
-    return { seat, runner: field("runner", DEFAULT_RUNNERS[seat]), model: field("model", null), effort: field("effort", null) };
+    const runner = field("runner", DEFAULT_RUNNERS[seat]);
+    // The default model and effort are the default Runner's: another Runner starts from its own.
+    const own = runner.value === DEFAULT_RUNNERS[seat];
+    return { seat, runner, model: field("model", (own && DEFAULT_MODELS[seat]) || null), effort: field("effort", (own && DEFAULT_EFFORTS[seat]) || null) };
   });
 }
 

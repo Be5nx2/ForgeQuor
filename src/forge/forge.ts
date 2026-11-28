@@ -25,7 +25,8 @@ import { reviewStepType } from "./review.js";
 import { buildSeats, type RunnerName, type SeatSettings } from "./seats.js";
 import { createTeamStore, parseSeatOverrides, settingsOf, withOverrides, type Team, type TeamChange } from "./team.js";
 import { builtInExtensions } from "./builtin.js";
-import { AssetNotFoundError, DogfoodExportError, DogfoodNoteNotFoundError, DogfoodNoteTransitionError, GateError, InvalidBaseBranchError, InvalidInputError, InvalidSeatError, RemovalInterruptedError, RunNotFoundError, RunStateError, SeatLockedError } from "./errors.js";
+import { createOrchestrator, delegates, parseAutopilot, type AutopilotInput } from "./orchestrator.js";
+import { AssetNotFoundError, DogfoodExportError, DogfoodNoteNotFoundError, DogfoodNoteTransitionError, GateError, InvalidAutopilotError, InvalidBaseBranchError, InvalidInputError, InvalidSeatError, RemovalInterruptedError, RunNotFoundError, RunStateError, SeatLockedError } from "./errors.js";
 import type { Extension, InputProducer } from "./extension.js";
 import { allows, escalationGate, finalGate, offered, refusal, reviewGate, type GateKindModule, type GateOutcome } from "./gates.js";
 import { goBackChoices, redoFailedSteps, redoSteps, redoSet, type StepRow } from "./step-states.js";
@@ -65,7 +66,7 @@ import { offeredSkillPacks, placeSkillPacks, SHARED_SKILL_PACK, SKILLS_ROOT } fr
 import { createRunWorktree, existsInBranch, inspectRepository, listInBranch, readInBranch, RegistrationError, fetchBranch, refreshDefaultBranch, remoteBranches, remoteHasBranch, removeRunWorktree, repositoryPath, runFoldersUnder, slugify } from "./workspace.js";
 
 export type { SeatSettings };
-export { RegistrationError, AssetNotFoundError, DogfoodExportError, DogfoodNoteNotFoundError, DogfoodNoteTransitionError, GateError, InvalidBaseBranchError, InvalidInputError, InvalidSeatError, RemovalInterruptedError, RunNotFoundError, RunStateError, SeatLockedError };
+export { RegistrationError, AssetNotFoundError, DogfoodExportError, DogfoodNoteNotFoundError, DogfoodNoteTransitionError, GateError, InvalidAutopilotError, InvalidBaseBranchError, InvalidInputError, InvalidSeatError, RemovalInterruptedError, RunNotFoundError, RunStateError, SeatLockedError };
 export type * from "./types.js";
 
 export interface Forge {
@@ -130,8 +131,9 @@ export interface Forge {
    * limit leaves the new Run Queued; it starts by itself, in creation order, when a slot frees up. `seats` overrides
    * seats for this Run only, checked like the Team page (an InvalidSeatError for an unknown seat or Runner, a
    * SeatLockedError for a field the environment holds); the Run freezes its effective seats when it first starts.
+   * `autopilot` launches the Run with an Orchestrator answering its delegated Gates (see `parseAutopilot`; an InvalidAutopilotError for settings that make no sense); frozen with the Run.
    */
-  startRun(input: RunInput & { projectId: number; trackerRef?: string; workflow?: string; seats?: SeatSettings; baseBranch?: string | null }): Promise<Run>;
+  startRun(input: RunInput & { projectId: number; trackerRef?: string; workflow?: string; seats?: SeatSettings; baseBranch?: string | null; autopilot?: AutopilotInput }): Promise<Run>;
   getRun(id: number): Promise<RunDetail>;
   /** One of an Archived Run's kept Run Notes, by its path; throws a RunNotFoundError when the Run has no such note. */
   getRunNote(runId: number, path: string): Promise<RunNote>;
@@ -298,6 +300,7 @@ function toRun(r: Record<string, any>): Run {
     resumeAt: r.resume_at,
     createdAt: r.created_at,
     archivedAt: r.archived_at,
+    autopilot: r.autopilot ?? null,
   };
 }
 
@@ -366,10 +369,13 @@ function toGate(r: Record<string, any>, actions: GateAction[]): Gate {
     openedAt: r.opened_at,
     decidedAt: r.decided_at,
     decision: r.decision,
+    decidedBy: r.decided_by ?? "human",
+    reasoning: r.reasoning ?? null,
+    handedBack: r.handed_back_reason ? { reason: r.handed_back_reason, recommendation: r.handed_back_recommendation ?? null } : null,
   };
 }
 
-const RUN_COLUMNS = "id, project_id, workflow, iteration, title, task, tracker_ref, review_mode, state, branch, worktree_path, base_branch, pr_number, pr_url, resume_at, created_at, archived_at";
+const RUN_COLUMNS = "id, project_id, workflow, iteration, title, task, tracker_ref, review_mode, state, branch, worktree_path, base_branch, pr_number, pr_url, resume_at, created_at, archived_at, autopilot";
 /** The same columns, read through the alias `r` in a query that joins another table. */
 const RUN_COLUMNS_OF_R = RUN_COLUMNS.split(", ").map((c) => `r.${c}`).join(", ");
 
@@ -389,6 +395,12 @@ function reviewModeOf(flow: Workflow, chosen: string | undefined): ReviewMode | 
 
 /** Where Dogfood Exports go unless told otherwise: `docs/dogfood/` of the Forgequor checkout. */
 const DEFAULT_DOGFOOD_EXPORT_FOLDER = join(dirname(SKILLS_ROOT), "docs", "dogfood");
+
+/** Who decides a Gate: the human, or the Orchestrator with its reasoning. */
+interface Decider {
+  by: "human" | "orchestrator";
+  reasoning?: string;
+}
 
 export function createForge(deps: ForgeDeps): Forge {
   const { pool } = deps;
@@ -482,6 +494,23 @@ export function createForge(deps: ForgeDeps): Forge {
   }
   /** Cancels what a Run is doing (its Workflow's Step or its Check) when the human abandons it. */
   const stoppers = new Map<number, AbortController>();
+  /** The Orchestrator: answers the Gates of the Runs on Autopilot. */
+  const orchestrator = createOrchestrator({
+    pool,
+    stepTimeoutMs,
+    changed,
+    emit,
+    async seatOf(runId) {
+      const { agents, problems } = await seatsOfRun(runId);
+      return { seat: agents.orchestrator ?? null, problem: problems.orchestrator };
+    },
+    actionsOf: async (gateId) => {
+      const { rows } = await pool.query("SELECT * FROM gates WHERE id = $1", [gateId]);
+      return rows[0] ? (await gateOf(rows[0])).actions : [];
+    },
+    decide: (input, by) => decide(input, by),
+    handedBack: (runId, gate) => notifyRun(runId, `${gate.kind} Gate open (the Orchestrator handed it back)`),
+  });
   /** The tail of the git setup queue of each repository, by path. */
   const repoQueues = new Map<string, Promise<unknown>>();
 
@@ -508,11 +537,21 @@ export function createForge(deps: ForgeDeps): Forge {
   async function openGate(runId: number, kind: GateKind, reason: string, evidence?: string, step?: string) {
     const opened = await pool.query(
       `WITH r AS (UPDATE runs SET state = 'waiting', updated_at = now() WHERE id = $1 AND state = 'running' RETURNING id, iteration)
-       INSERT INTO gates (run_id, iteration, kind, reason, evidence, step) SELECT id, iteration, $2, $3, $4, $5 FROM r`,
+       INSERT INTO gates (run_id, iteration, kind, reason, evidence, step) SELECT id, iteration, $2, $3, $4, $5 FROM r RETURNING id`,
       [runId, kind, reason, evidence ?? null, step ?? null],
     );
     changed(runId);
-    if (opened.rowCount) await notifyRun(runId, kind === "escalation" ? `Escalation: ${reason}` : `${kind} Gate open`);
+    if (!opened.rowCount) return;
+    // On Autopilot the Orchestrator answers the Gates it is given: the human is told only if it hands one back.
+    const { rows } = await pool.query("SELECT autopilot FROM runs WHERE id = $1", [runId]);
+    if (delegates(rows[0]?.autopilot ?? null, kind)) return delegateGate(Number(opened.rows[0].id));
+    await notifyRun(runId, kind === "escalation" ? `Escalation: ${reason}` : `${kind} Gate open`);
+  }
+
+  /** Has the Orchestrator decide a Gate in the background (tracked, so `whenIdle` waits for it). */
+  function delegateGate(gateId: number) {
+    const work = orchestrator.delegate(gateId).finally(() => inFlight.delete(work));
+    inFlight.add(work);
   }
 
   /** False once the human abandoned the Run while it was being worked on. */
@@ -707,6 +746,7 @@ export function createForge(deps: ForgeDeps): Forge {
   async function decideAndContinue(
     gate: Gate,
     decision: Extract<GateOutcome, { next: "continue" }>,
+    who: Decider,
   ): Promise<RunDetail> {
     const client = await pool.connect();
     let run: Run;
@@ -721,8 +761,8 @@ export function createForge(deps: ForgeDeps): Forge {
       );
       const decided = moved.rowCount
         ? await client.query(
-            "UPDATE gates SET decided_at = now(), decision = $2, feedback = $3 WHERE id = $1 AND decided_at IS NULL RETURNING run_id",
-            [gate.id, decision.decision, decision.feedback ?? null],
+            "UPDATE gates SET decided_at = now(), decision = $2, feedback = $3, decided_by = $4, reasoning = $5 WHERE id = $1 AND decided_at IS NULL RETURNING run_id",
+            [gate.id, decision.decision, decision.feedback ?? null, who.by, who.reasoning ?? null],
           )
         : null;
       if (!decided?.rowCount) {
@@ -810,6 +850,7 @@ export function createForge(deps: ForgeDeps): Forge {
     if (!(await settle(runId, state, ACTIVE))) throw new RunStateError(`Run ${runId} changed state while it was being abandoned.`);
     // Nothing the Run is still doing matters any more: kill it, process group and all.
     stoppers.get(runId)?.abort();
+    orchestrator.cancelRun(runId);
     // Its worktree goes once the Run's own work has let go of it (bounded: an Agent that ignores the stop must not hold the human up).
     await Promise.race([working.get(runId)?.catch(() => {}), new Promise((r) => setTimeout(r, ARCHIVE_WAIT_MS).unref())]);
     await archive(runId);
@@ -1014,6 +1055,65 @@ export function createForge(deps: ForgeDeps): Forge {
     }
   }
 
+  /** Decides a Gate, as `who` (the human, or the Orchestrator with its reasoning): the Gate kind validates it and the core carries it out. */
+  async function decide({ gateId, action, feedback, verdicts, target, message }: { gateId: number; action: GateAction; feedback?: string; verdicts?: Verdict[]; target?: string; message?: string }, who: Decider): Promise<RunDetail> {
+    const { rows } = await pool.query("SELECT * FROM gates WHERE id = $1", [gateId]);
+
+    if (!rows[0]) throw new GateError(`No Gate ${gateId}.`);
+    const gate = await gateOf(rows[0]);
+    if (gate.decidedAt) throw new GateError(`Gate ${gateId} is already decided.`);
+    const kind = gateKinds.get(gate.kind)!;
+    if (!allows(kind, action, gate.actions)) throw new GateError(refusal(kind, action, gate.actions));
+    // The kind validates the decision and says where the Run goes; the core carries it out.
+    const outcome = await kind.decide(gate, { action, feedback, verdicts, target, message });
+    if (outcome.next === "redo") return redoEscalation(gate, outcome);
+    if (outcome.next === "continue") return decideAndContinue(gate, outcome, who);
+    if (outcome.next === "abandon") {
+      try {
+        return await abandon(gate.runId);
+      } catch (e) {
+        if (e instanceof RunStateError) throw new GateError(e.message);
+        throw e;
+      }
+    }
+    const client = await pool.connect();
+    let projectId: number;
+    try {
+      await client.query("BEGIN");
+      // The Run row first, as in `settle`, so that approving while the human abandons cannot deadlock; guarded on the Run
+      // still waiting and the Gate undecided, so two decisions racing for the same Gate cannot both win.
+      const moved = await client.query(
+        "UPDATE runs SET state = 'approved', updated_at = now() WHERE id = $1 AND state = 'waiting' RETURNING project_id",
+        [gate.runId],
+      );
+      const decided = moved.rowCount
+        ? await client.query("UPDATE gates SET decided_at = now(), decision = 'approve', decided_by = $2, reasoning = $3 WHERE id = $1 AND decided_at IS NULL RETURNING run_id", [gateId, who.by, who.reasoning ?? null])
+        : null;
+      if (!decided?.rowCount) {
+        await client.query("ROLLBACK");
+        throw new GateError(`Gate ${gateId} is already decided.`);
+      }
+      // The Gate Step is done with its Gate approved: the Run is over, no engine will mark it.
+      await client.query(
+        "UPDATE step_states SET status = 'done', attempts = attempts + 1 WHERE run_id = $1 AND iteration = $2 AND step = $3 AND status = 'running'",
+        [gate.runId, gate.iteration, gate.stepId],
+      );
+      await client.query("COMMIT");
+      projectId = Number(moved.rows[0].project_id);
+    } catch (e) {
+      if (!(e instanceof GateError)) await client.query("ROLLBACK").catch(() => {});
+      throw e;
+    } finally {
+      client.release();
+    }
+    changed(gate.runId);
+    // Approved: the pull request waits for the human's merge, so the slot is free for the next Queued Run.
+    await promote(projectId);
+    // A Run on Autopilot has no one watching it: it says when it waits for the merge.
+    if ((await pool.query("SELECT autopilot IS NOT NULL AS on FROM runs WHERE id = $1", [gate.runId])).rows[0]?.on) await notifyRun(gate.runId, "approved, waiting for your merge");
+    return forge.getRun(gate.runId);
+  }
+
   const forge: Forge = {
     async registerProject({ path }) {
       const repo = await inspectRepository(path);
@@ -1169,9 +1269,10 @@ export function createForge(deps: ForgeDeps): Forge {
       return validateWorkflowText(yaml, workflowKit());
     },
 
-    async startRun({ projectId, trackerRef, workflow = "developer", seats, baseBranch, ...input }) {
+    async startRun({ projectId, trackerRef, workflow = "developer", seats, baseBranch, autopilot, ...input }) {
       // Refused before anything else, as the Team page refuses a bad change.
       const seatOverrides = parseSeatOverrides(envSettings, seats, await teamStore.effective(), catalog);
+      const autopilotSettings = parseAutopilot(autopilot, [...gateKinds.keys()]);
       const { rows: found } = await pool.query(`SELECT ${COLUMNS} FROM projects WHERE id = $1`, [projectId]);
       if (!found[0]) throw new Error(`No Project ${projectId}.`);
       const project = toProject(found[0]);
@@ -1201,9 +1302,9 @@ export function createForge(deps: ForgeDeps): Forge {
       try {
         await client.query("BEGIN");
         const { rows } = await client.query(
-          `INSERT INTO runs (project_id, workflow, title, task, tracker_ref, state, definition, inputs, review_mode, seat_overrides, base_branch)
-           VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9, $10) RETURNING id`,
-          [projectId, workflow, plan.title, plan.task, trackerRef?.trim() || null, JSON.stringify(flow.definition), JSON.stringify(plan.given ?? flow.inputs), review, Object.keys(seatOverrides).length ? JSON.stringify(seatOverrides) : null, base?.stored ?? null],
+          `INSERT INTO runs (project_id, workflow, title, task, tracker_ref, state, definition, inputs, review_mode, seat_overrides, base_branch, autopilot)
+           VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9, $10, $11) RETURNING id`,
+          [projectId, workflow, plan.title, plan.task, trackerRef?.trim() || null, JSON.stringify(flow.definition), JSON.stringify(plan.given ?? flow.inputs), review, Object.keys(seatOverrides).length ? JSON.stringify(seatOverrides) : null, base?.stored ?? null, autopilotSettings ? JSON.stringify(autopilotSettings) : null],
         );
         runId = Number(rows[0].id);
         await plan.store?.(client, runId, project);
@@ -1301,59 +1402,10 @@ export function createForge(deps: ForgeDeps): Forge {
       return rows.map((r) => ({ ...toRun(r), projectName: r.project_name }));
     },
 
-    async decideGate({ gateId, action, feedback, verdicts, target, message }) {
-      const { rows } = await pool.query("SELECT * FROM gates WHERE id = $1", [gateId]);
-      if (!rows[0]) throw new GateError(`No Gate ${gateId}.`);
-      const gate = await gateOf(rows[0]);
-      if (gate.decidedAt) throw new GateError(`Gate ${gateId} is already decided.`);
-      const kind = gateKinds.get(gate.kind)!;
-      if (!allows(kind, action, gate.actions)) throw new GateError(refusal(kind, action, gate.actions));
-      // The kind validates the decision and says where the Run goes; the core carries it out.
-      const outcome = await kind.decide(gate, { action, feedback, verdicts, target, message });
-      if (outcome.next === "redo") return redoEscalation(gate, outcome);
-      if (outcome.next === "continue") return decideAndContinue(gate, outcome);
-      if (outcome.next === "abandon") {
-        try {
-          return await abandon(gate.runId);
-        } catch (e) {
-          if (e instanceof RunStateError) throw new GateError(e.message);
-          throw e;
-        }
-      }
-      const client = await pool.connect();
-      let projectId: number;
-      try {
-        await client.query("BEGIN");
-        // The Run row first, as in `settle`, so that approving while the human abandons cannot deadlock; guarded on the Run
-        // still waiting and the Gate undecided, so two decisions racing for the same Gate cannot both win.
-        const moved = await client.query(
-          "UPDATE runs SET state = 'approved', updated_at = now() WHERE id = $1 AND state = 'waiting' RETURNING project_id",
-          [gate.runId],
-        );
-        const decided = moved.rowCount
-          ? await client.query("UPDATE gates SET decided_at = now(), decision = 'approve' WHERE id = $1 AND decided_at IS NULL RETURNING run_id", [gateId])
-          : null;
-        if (!decided?.rowCount) {
-          await client.query("ROLLBACK");
-          throw new GateError(`Gate ${gateId} is already decided.`);
-        }
-        // The Gate Step is done with its Gate approved: the Run is over, no engine will mark it.
-        await client.query(
-          "UPDATE step_states SET status = 'done', attempts = attempts + 1 WHERE run_id = $1 AND iteration = $2 AND step = $3 AND status = 'running'",
-          [gate.runId, gate.iteration, gate.stepId],
-        );
-        await client.query("COMMIT");
-        projectId = Number(moved.rows[0].project_id);
-      } catch (e) {
-        if (!(e instanceof GateError)) await client.query("ROLLBACK").catch(() => {});
-        throw e;
-      } finally {
-        client.release();
-      }
-      changed(gate.runId);
-      // Approved: the pull request waits for the human's merge, so the slot is free for the next Queued Run.
-      await promote(projectId);
-      return forge.getRun(gate.runId);
+    decideGate(input) {
+      // A decision of the human's wins over one the Orchestrator is still working on.
+      orchestrator.cancel(input.gateId);
+      return decide(input, { by: "human" });
     },
 
     abandonRun: abandon,
@@ -1398,6 +1450,11 @@ export function createForge(deps: ForgeDeps): Forge {
       for (const r of interrupted.rows) changed(Number(r.run_id));
       const { rows } = await pool.query(`SELECT ${RUN_COLUMNS} FROM runs WHERE state = 'running' ORDER BY id`);
       for (const run of rows.map(toRun)) await restart(run);
+      // A Gate the Orchestrator was deciding when Forgequor stopped is decided again, the same way as one that just opened.
+      const { rows: pending } = await pool.query(
+        "SELECT g.id FROM gates g JOIN runs r ON r.id = g.run_id WHERE r.state = 'waiting' AND r.autopilot IS NOT NULL AND g.decided_at IS NULL AND g.handed_back_reason IS NULL ORDER BY g.id",
+      );
+      for (const g of pending) delegateGate(Number(g.id));
       const { rows: queued } = await pool.query("SELECT DISTINCT project_id FROM runs WHERE state = 'queued'");
       for (const r of queued) await promote(Number(r.project_id));
       await forge.checkPullRequests();

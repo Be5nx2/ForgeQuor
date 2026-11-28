@@ -8,6 +8,7 @@ import {
   DogfoodExportError,
   DogfoodNoteNotFoundError,
   DogfoodNoteTransitionError,
+  InvalidAutopilotError,
   InvalidBaseBranchError,
   InvalidInputError,
   InvalidSeatError,
@@ -24,6 +25,7 @@ import {
   type Verdict,
   type RunState,
 } from "../forge/forge.js";
+import type { AutopilotInput } from "../forge/orchestrator.js";
 import type { ToolReport } from "../startup/preflight.js";
 
 /** Thin JSON translation of the Forge core interface. No logic here. */
@@ -196,18 +198,18 @@ export async function createServer(deps: {
       state: req.query.state || undefined,
     }),
   );
-  app.post<{ Body: { projectId?: number; task?: string; title?: string; trackerRef?: string; workflow?: string; assets?: AssetRequest[]; review?: ReviewMode; seats?: SeatSettings; baseBranch?: unknown } }>(
+  app.post<{ Body: { projectId?: number; task?: string; title?: string; trackerRef?: string; workflow?: string; assets?: AssetRequest[]; review?: ReviewMode; seats?: SeatSettings; baseBranch?: unknown; autopilot?: AutopilotInput } }>(
     "/api/runs",
     async (req, reply) => {
-      const { projectId, task, title, trackerRef, workflow, assets, review, seats, baseBranch } = req.body ?? {};
+      const { projectId, task, title, trackerRef, workflow, assets, review, seats, baseBranch, autopilot } = req.body ?? {};
       // An `assets` Run takes Asset Requests instead of a task; the Forge core says what is wrong with them.
       if (!projectId || (!task?.trim() && !assets)) return reply.code(400).send({ error: "projectId and a task (or Asset Requests) are required." });
       if (baseBranch !== undefined && baseBranch !== null && typeof baseBranch !== "string") return reply.code(400).send({ error: "baseBranch must be a branch name." });
       try {
-        return reply.code(201).send(await deps.forge.startRun({ projectId, task, title, trackerRef, workflow, assets, review, seats, baseBranch }));
+        return reply.code(201).send(await deps.forge.startRun({ projectId, task, title, trackerRef, workflow, assets, review, seats, baseBranch, autopilot }));
       } catch (e: any) {
         if (e instanceof InvalidBaseBranchError) return reply.code(400).send({ error: e.message });
-        if (e instanceof InvalidSeatError) return reply.code(400).send({ error: e.message });
+        if (e instanceof InvalidSeatError || e instanceof InvalidAutopilotError) return reply.code(400).send({ error: e.message });
         if (e instanceof SeatLockedError) return reply.code(409).send({ error: e.message });
         return reply.code(422).send({ error: e.message });
       }

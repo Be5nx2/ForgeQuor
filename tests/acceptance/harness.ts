@@ -53,7 +53,7 @@ export interface App {
  */
 function claudeSeats(): Record<string, string> {
   const model = process.env.BA_MODEL ?? "haiku";
-  const seats = ["griller", "spec-writer", "architect", "developer", "reviewer-a", "consolidator"];
+  const seats = ["griller", "spec-writer", "architect", "developer", "reviewer-a", "consolidator", "orchestrator"];
   const env: Record<string, string> = {};
   for (const seat of seats) env[`FORGEQUOR_${seat.toUpperCase().replace(/-/g, "_")}_MODEL`] = model;
   if (!process.env.BA_CODEX) {

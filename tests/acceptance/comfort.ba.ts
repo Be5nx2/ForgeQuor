@@ -129,7 +129,7 @@ describe("3. Workflow validation and the Team (no Agent)", () => {
   it("lists the Team's seats", async () => {
     const team = await ok<Team>("GET", "/api/team");
     const names = team.seats.map((s) => s.seat);
-    for (const seat of ["griller", "spec-writer", "architect", "developer", "reviewer-a", "reviewer-b", "consolidator", "artist"]) expect(names).toContain(seat);
+    for (const seat of ["griller", "spec-writer", "architect", "developer", "reviewer-a", "reviewer-b", "consolidator", "artist", "orchestrator"]) expect(names).toContain(seat);
     expect(team.seats.every((s) => s.runner.value && s.model.source)).toBe(true);
   });
 });

@@ -108,6 +108,21 @@ export type GateDecision = "approve" | "reject" | "abandon" | "retry" | "go_back
 /** `answer` replies to the questions at a Conversation Gate (the message is its Feedback); `confirm` accepts the summary the Agent proposed there. */
 export type GateAction = "approve" | "reject" | "abandon" | "judge" | "retry" | "go_back" | "answer" | "confirm";
 
+/** What a Run on Autopilot was launched with, frozen with it. */
+export interface AutopilotSettings {
+  /** What speaks for the human to the Orchestrator at every decision; empty when none was given. */
+  directives: string;
+  /** The Gate kinds Autopilot leaves to the human. */
+  keepHuman: GateKind[];
+  /** Delegated rejections allowed per Workflow Step before the Gate is handed back to the human. */
+  maxRejections: number;
+  /** Delegated answers to the Griller before it is told to conclude. */
+  maxTurns: number;
+}
+
+/** Why the Orchestrator gave a Gate back to the human. */
+export type HandBackReason = "no_recommendation" | "cap_reached" | "invalid_decision" | "failed" | "abandon_suggested";
+
 export interface Run {
   id: number;
   projectId: number;
@@ -132,6 +147,8 @@ export interface Run {
   createdAt: Date;
   /** When the Run was archived (its worktree and local branch removed); null until then. A Run keeps the state it ended in. */
   archivedAt: Date | null;
+  /** The Autopilot settings the Run was launched with; null for a Run the human answers themself. */
+  autopilot: AutopilotSettings | null;
 }
 
 export interface StepAttempt {
@@ -194,6 +211,12 @@ export interface Gate {
   decidedAt: Date | null;
   /** What was decided: approve or reject (an Asset Gate judged by verdicts is approve when all were approved), or abandon. */
   decision: GateDecision | null;
+  /** Who decided: the human, or the Orchestrator (a Delegated Decision). Decisions from before Autopilot read as human. */
+  decidedBy: "human" | "orchestrator";
+  /** The Orchestrator's written reasoning, for a Delegated Decision. */
+  reasoning: string | null;
+  /** Set when the Orchestrator gave the Gate back: why, and what it recommends. The Gate then waits for the human like any other. */
+  handedBack: { reason: HandBackReason; recommendation: string | null } | null;
 }
 
 /** A done Step an Escalation can go back to. */

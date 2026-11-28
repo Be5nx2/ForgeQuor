@@ -33,3 +33,6 @@ export class RemovalInterruptedError extends Error {}
 
 /** A Base branch the remote does not hold (or cannot be asked about): refused at launch. */
 export class InvalidBaseBranchError extends InvalidInputError {}
+
+/** Autopilot settings given at launch that make no sense (an unknown Gate kind, a cap that is not a positive whole number). */
+export class InvalidAutopilotError extends InvalidInputError {}
