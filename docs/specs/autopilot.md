@@ -186,6 +186,6 @@ A second, independent addition: New Run gets a **Base branch** (default: the Pro
 
 ## Further Notes
 
-- Roadmap items: `ap-01` Base branch; `ap-02` Orchestrator Seat, flag, Delegated Decisions, Take over and the final Gate with Escalations (a complete autonomous `bugfix`); `ap-03` Conversation and Spec Gates; `ap-04` Asset Gate and the Consolidator disagreement Gate; `ap-05` the remaining caps and Hand-backs, the "no logical recommendation" exit and the BA scenario. Each item that adds a Gate kind brings its own caps and Hand-backs; `ap-05` finishes what is left. `seat-effort` (merged) is a prerequisite.
+- Roadmap items: `ap-01` Base branch; `ap-02` Orchestrator Seat, flag, Delegated Decisions and the final Gate (an autonomous `bugfix`); `ap-03` Escalations and Hand-backs; `ap-04` Take over; `ap-05` Conversation and Spec Gates; `ap-06` Asset Gate and Consolidator disagreement; `ap-07` BA scenario, README and a dogfooding Run. Each Gate kind brings its own caps with its ticket. `seat-effort` (merged) is a prerequisite.
 - Two points this spec decides without the grilling having said so: the rejection cap is counted per Workflow Step per Run, and Project Workflows and launch checks read the Base branch, since that is what the Run starts from (as in `m2-10`). Say so if either is wrong.
 - A weakness to keep in mind: the Orchestrator judges work from the same model family as most Agents it judges, and no Verifier checks the real app. The human's merge remains the safety net, which is why it stays.
