@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { gatesSentence, previewOf, quotaHint, type QuotaFigures } from "../../web/src/newRun.js";
+import { baseBranchToSend, gatesSentence, previewOf, quotaHint, type QuotaFigures } from "../../web/src/newRun.js";
 import type { WorkflowOption } from "../../src/forge/types.js";
 
 const yaml = (name: string) => readFileSync(`src/forge/workflows/${name}.yaml`, "utf8");
@@ -91,5 +91,19 @@ describe("quotaHint", () => {
   });
   it("warns instead when a vendor is used up", () => {
     expect(quotaHint([status("claude", 100, 30, true), status("codex", 10)])).toBe("Claude's Quota is used up: Claude 100% used, Codex 10% used.");
+  });
+});
+
+describe("baseBranchToSend", () => {
+  it("sends a branch other than the default one", () => {
+    expect(baseBranchToSend("integration", "main")).toBe("integration");
+  });
+
+  it("sends nothing for the default branch, so the Run follows it", () => {
+    expect(baseBranchToSend("main", "main")).toBeUndefined();
+  });
+
+  it("sends nothing while the branches are unknown", () => {
+    expect(baseBranchToSend("", "")).toBeUndefined();
   });
 });

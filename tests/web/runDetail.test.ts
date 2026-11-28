@@ -16,7 +16,7 @@ const step = (id: string, type: Step["type"], detail: string | null, status: Ste
 const attempt = (stepId: string, name: string, runner: string, status: RunDetail["attempts"][number]["status"] = "succeeded") =>
   ({ id: Math.random(), iteration: 1, step: name, stepId, attempt: 1, runner, model: null, effort: null, assetId: null, status, startedAt: "", endedAt: null, summary: null, error: null, quotaResetsAt: null, eventLog: "" }) as RunDetail["attempts"][number];
 const gate = (stepId: string | null, kind: RunDetail["gates"][number]["kind"]) =>
-  ({ id: 1, runId: 1, iteration: 1, stepId, kind, reason: "r", evidence: null, actions: ["approve"], redo: null, feedback: null, verdicts: [], openedAt: "", decidedAt: null, decision: null }) as RunDetail["gates"][number];
+  ({ id: 1, runId: 1, iteration: 1, stepId, kind, reason: "r", evidence: null, actions: ["approve"], redo: null, feedback: null, verdicts: [], openedAt: "", decidedAt: null, decision: null, decidedBy: "human", reasoning: null, handedBack: null }) as RunDetail["gates"][number];
 const review = (author: string, body: string, extra: Partial<RunDetail["reviews"][number]> = {}) =>
   ({ id: Math.random(), iteration: 1, stepId: "review", attempt: 1, author, verdict: "changes requested", body, final: false, createdAt: "", ...extra }) as RunDetail["reviews"][number];
 

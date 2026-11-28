@@ -95,7 +95,8 @@ describe("the Team", () => {
   it("lists every seat with its default Runner, and the built-in Catalog when none was read", async () => {
     const team = await forgeWith().team();
 
-    expect(team.seats).toHaveLength(8);
+    expect(team.seats).toHaveLength(9);
+    expect(seat(team, "orchestrator")).toMatchObject({ runner: { value: "claude", source: "default" }, model: { value: "opus", source: "default" }, effort: { value: "high", source: "default" } });
     expect(seat(team, "reviewer-b").runner).toEqual({ value: "codex", source: "default" });
     expect(team.catalog.claude.models.map((m) => m.id)).toEqual(["opus", "sonnet", "haiku"]);
     expect(team.catalog.claude.fallback).toBe(true);

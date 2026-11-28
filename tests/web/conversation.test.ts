@@ -43,6 +43,11 @@ describe("chatOf", () => {
     expect(chat[1]!.round).toBeNull();
   });
 
+  it("signs the turns the Orchestrator gave for the human", () => {
+    const chat = chatOf([turn(1, "agent", "questions", "1. A?"), { ...turn(2, "human", "answer", "yes"), answeredBy: "orchestrator" } as ConversationTurn], "Griller");
+    expect(chat.map((m) => m.who)).toEqual(["Griller · round 1", "Orchestrator"]);
+  });
+
   it("badges the summary and the confirmation", () => {
     expect(chatOf(turns, "Griller").map((m) => m.badge)).toEqual([null, null, null, "proposed summary", "confirmed"]);
   });

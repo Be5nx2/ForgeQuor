@@ -48,7 +48,7 @@ export interface App {
 }
 
 /**
- * Every Claude seat on the cheap model (BA_MODEL, default haiku). The second Reviewer defaults to Codex; unless BA_CODEX=1
+ * Every Claude seat but the Orchestrator on the cheap model (BA_MODEL, default haiku). The second Reviewer defaults to Codex; unless BA_CODEX=1
  * the BA moves it to Claude too, so a run costs no Codex Quota. The Artist stays on Codex (it is only used with BA_ASSETS).
  */
 function claudeSeats(): Record<string, string> {
@@ -56,6 +56,8 @@ function claudeSeats(): Record<string, string> {
   const seats = ["griller", "spec-writer", "architect", "developer", "reviewer-a", "consolidator"];
   const env: Record<string, string> = {};
   for (const seat of seats) env[`FORGEQUOR_${seat.toUpperCase().replace(/-/g, "_")}_MODEL`] = model;
+  // The Orchestrator is the judge under test: it keeps its real default (Opus) unless BA_ORCHESTRATOR_MODEL says otherwise.
+  if (process.env.BA_ORCHESTRATOR_MODEL) env.FORGEQUOR_ORCHESTRATOR_MODEL = process.env.BA_ORCHESTRATOR_MODEL;
   if (!process.env.BA_CODEX) {
     env.FORGEQUOR_REVIEWER_B_RUNNER = "claude";
     env.FORGEQUOR_REVIEWER_B_MODEL = model;

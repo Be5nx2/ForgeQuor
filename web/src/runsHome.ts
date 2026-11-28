@@ -50,6 +50,11 @@ export interface Now {
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 
+/** Where a Run's pull request goes when that is not the Project's default branch ("→ integration"); null for a Run on the default branch. */
+export function baseBranchLabel(run: { baseBranch: string | null }): string | null {
+  return run.baseBranch ? `→ ${run.baseBranch}` : null;
+}
+
 /** A Run's "Now": its current Step (and why it is there), or, when none is moving, the word that fits its state. */
 export function nowOf(run: { state: RunState; prNumber: number | null; resumeAt: string | null }, detail?: NowInput): Now {
   if (run.state === "queued") return { text: "waiting for a free slot", sub: "" };

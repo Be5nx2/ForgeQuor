@@ -3,7 +3,7 @@ import type { CodeHost } from "../codehost/codehost.js";
 import type { WorkflowContext } from "./workflow.js";
 
 /** What publishing needs of a Run: the Workflow context, and the code host the core holds. */
-export type PublishContext = Pick<WorkflowContext, "run" | "project" | "worktreePath" | "branch" | "defaultBranch" | "records" | "changed" | "stillRunning"> & {
+export type PublishContext = Pick<WorkflowContext, "run" | "project" | "worktreePath" | "branch" | "baseBranch" | "records" | "changed" | "stillRunning"> & {
   codeHost: CodeHost;
 };
 
@@ -13,14 +13,14 @@ export type PublishContext = Pick<WorkflowContext, "run" | "project" | "worktree
  * a restart: each part is done only if it was not yet.
  */
 export async function publishPullRequest(ctx: PublishContext, brief: () => string): Promise<{ number: number; url: string } | null> {
-  const { run, project, worktreePath, branch, defaultBranch, records } = ctx;
+  const { run, project, worktreePath, branch, baseBranch, records } = ctx;
   await pushBranch(worktreePath, branch);
   let pr = run.prNumber ? { number: run.prNumber, url: run.prUrl! } : null;
   if (!pr) {
     pr = await ctx.codeHost.openPullRequest({
       owner: project.remoteOwner,
       repo: project.remoteName,
-      base: defaultBranch,
+      base: baseBranch,
       head: branch,
       title: run.title,
       body: `${run.task}\n\n---\nForgequor Run #${run.id}`,

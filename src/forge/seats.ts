@@ -7,7 +7,7 @@ export const RUNNER_NAMES = ["claude", "codex"] as const;
 export type RunnerName = (typeof RUNNER_NAMES)[number];
 
 /** One seat per Agent: the place its Runner and model are set. */
-export const SEAT_NAMES = ["griller", "spec-writer", "architect", "developer", "reviewer-a", "reviewer-b", "consolidator", "artist"] as const;
+export const SEAT_NAMES = ["griller", "spec-writer", "architect", "developer", "reviewer-a", "reviewer-b", "consolidator", "artist", "orchestrator"] as const;
 export type SeatName = (typeof SEAT_NAMES)[number];
 
 /** The Runner each seat works through when nothing says otherwise: Claude Code, except the second Reviewer and the Artist. */
@@ -20,7 +20,12 @@ export const DEFAULT_RUNNERS: Record<SeatName, RunnerName> = {
   "reviewer-b": "codex",
   consolidator: "claude",
   artist: "codex",
+  orchestrator: "claude",
 };
+
+/** What a seat is set to when nothing says otherwise, besides its Runner: the Orchestrator judges work, so it is an Opus-class model thinking hard. */
+export const DEFAULT_MODELS: Partial<Record<SeatName, string>> = { orchestrator: "opus" };
+export const DEFAULT_EFFORTS: Partial<Record<SeatName, string>> = { orchestrator: "high" };
 
 /** What the human set for a seat; `runner` is kept as written so that a wrong name can be told back to them. */
 export interface SeatSetting {

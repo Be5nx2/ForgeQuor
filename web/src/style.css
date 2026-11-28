@@ -59,3 +59,5 @@ form.filters select { flex: 1 1 12rem; min-width: 0; max-width: 100%; }
 .skeleton i:nth-child(1) { width: 60%; } .skeleton i:nth-child(2) { width: 90%; } .skeleton i:nth-child(3) { width: 75%; }
 @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .skeleton i { animation: none; } }
+.autopilot-badge { background: var(--ai); }
+.pre { white-space: pre-wrap; }

@@ -43,3 +43,23 @@ export function createFakeRunner(script: Script = () => {}): FakeRunner {
     },
   };
 }
+
+/** Whether a Step is the Orchestrator's call. */
+export const isOrchestrator = (step: StepRequest) => step.instructions.includes("You are the Orchestrator");
+
+/** What the scripted Orchestrator answers a call with: its final message, or a script of its own (to fail, wait, or touch the worktree). */
+export type OrchestratorAnswer = string | Record<string, unknown> | Script;
+
+/**
+ * Adds an Orchestrator to a script: its calls are answered in turn from `answers` (the last repeats; an object is sent as
+ * the JSON it is), every other Step goes to `inner`. The Orchestrator calls stay in `runner.steps` with the others.
+ */
+export function withOrchestrator(inner: Script, answers: OrchestratorAnswer[]): Script {
+  let n = 0;
+  return (step, emit) => {
+    if (!isOrchestrator(step)) return inner(step, emit);
+    const next = answers[Math.min(n++, answers.length - 1)]!;
+    if (typeof next === "function") return next(step, emit);
+    return { status: "succeeded", summary: typeof next === "string" ? next : JSON.stringify(next) };
+  };
+}

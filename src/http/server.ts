@@ -8,6 +8,8 @@ import {
   DogfoodExportError,
   DogfoodNoteNotFoundError,
   DogfoodNoteTransitionError,
+  InvalidAutopilotError,
+  InvalidBaseBranchError,
   InvalidInputError,
   InvalidSeatError,
   RegistrationError,
@@ -23,6 +25,7 @@ import {
   type Verdict,
   type RunState,
 } from "../forge/forge.js";
+import type { AutopilotInput } from "../forge/autopilot.js";
 import type { ToolReport } from "../startup/preflight.js";
 
 /** Thin JSON translation of the Forge core interface. No logic here. */
@@ -144,11 +147,20 @@ export async function createServer(deps: {
     }
   });
 
-  app.get<{ Params: { id: string } }>("/api/projects/:id/art-info", async (req, reply) => {
+  /** GET /api/projects/:id/branches  answers `{ default, branches }`: the remote's branches, the default one first. */
+  app.get<{ Params: { id: string } }>("/api/projects/:id/branches", async (req, reply) => {
     try {
-      return await deps.forge.artInfo(Number(req.params.id));
+      return await deps.forge.listBranches(Number(req.params.id));
     } catch (e: any) {
       return reply.code(404).send({ error: e.message });
+    }
+  });
+
+  app.get<{ Params: { id: string }; Querystring: { baseBranch?: string } }>("/api/projects/:id/art-info", async (req, reply) => {
+    try {
+      return await deps.forge.artInfo(Number(req.params.id), req.query.baseBranch);
+    } catch (e: any) {
+      return reply.code(e instanceof InvalidInputError ? 400 : 404).send({ error: e.message });
     }
   });
 
@@ -170,11 +182,12 @@ export async function createServer(deps: {
     }
   });
 
-  // What the Run form offers and the Workflows tab shows: the built-in Workflows and the Project's own, with Steps, YAML and errors, read from its freshly fetched default branch.
-  app.get<{ Params: { id: string } }>("/api/projects/:id/workflows", async (req, reply) => {
+  // What the Run form offers and the Workflows tab shows: the built-in Workflows and the Project's own, with Steps, YAML and errors, read from its freshly fetched Base branch (`?baseBranch=`, else the default branch).
+  app.get<{ Params: { id: string }; Querystring: { baseBranch?: string } }>("/api/projects/:id/workflows", async (req, reply) => {
     try {
-      return await deps.forge.listWorkflows(Number(req.params.id));
+      return await deps.forge.listWorkflows(Number(req.params.id), req.query.baseBranch);
     } catch (e: any) {
+      if (e instanceof InvalidInputError) return reply.code(400).send({ error: e.message });
       return reply.code(404).send({ error: e.message });
     }
   });
@@ -185,16 +198,18 @@ export async function createServer(deps: {
       state: req.query.state || undefined,
     }),
   );
-  app.post<{ Body: { projectId?: number; task?: string; title?: string; trackerRef?: string; workflow?: string; assets?: AssetRequest[]; review?: ReviewMode; seats?: SeatSettings } }>(
+  app.post<{ Body: { projectId?: number; task?: string; title?: string; trackerRef?: string; workflow?: string; assets?: AssetRequest[]; review?: ReviewMode; seats?: SeatSettings; baseBranch?: unknown; autopilot?: AutopilotInput } }>(
     "/api/runs",
     async (req, reply) => {
-      const { projectId, task, title, trackerRef, workflow, assets, review, seats } = req.body ?? {};
+      const { projectId, task, title, trackerRef, workflow, assets, review, seats, baseBranch, autopilot } = req.body ?? {};
       // An `assets` Run takes Asset Requests instead of a task; the Forge core says what is wrong with them.
       if (!projectId || (!task?.trim() && !assets)) return reply.code(400).send({ error: "projectId and a task (or Asset Requests) are required." });
+      if (baseBranch !== undefined && baseBranch !== null && typeof baseBranch !== "string") return reply.code(400).send({ error: "baseBranch must be a branch name." });
       try {
-        return reply.code(201).send(await deps.forge.startRun({ projectId, task, title, trackerRef, workflow, assets, review, seats }));
+        return reply.code(201).send(await deps.forge.startRun({ projectId, task, title, trackerRef, workflow, assets, review, seats, baseBranch, autopilot }));
       } catch (e: any) {
-        if (e instanceof InvalidSeatError) return reply.code(400).send({ error: e.message });
+        if (e instanceof InvalidBaseBranchError) return reply.code(400).send({ error: e.message });
+        if (e instanceof InvalidSeatError || e instanceof InvalidAutopilotError) return reply.code(400).send({ error: e.message });
         if (e instanceof SeatLockedError) return reply.code(409).send({ error: e.message });
         return reply.code(422).send({ error: e.message });
       }
@@ -217,6 +232,13 @@ export async function createServer(deps: {
   app.post<{ Params: { id: string } }>("/api/runs/:id/abandon", async (req, reply) => {
     try {
       return await deps.forge.abandonRun(Number(req.params.id));
+    } catch (e: any) {
+      return reply.code(e instanceof RunNotFoundError ? 404 : e instanceof RunStateError ? 409 : 502).send({ error: e.message });
+    }
+  });
+  app.post<{ Params: { id: string } }>("/api/runs/:id/take-over", async (req, reply) => {
+    try {
+      return await deps.forge.takeOverRun(Number(req.params.id));
     } catch (e: any) {
       return reply.code(e instanceof RunNotFoundError ? 404 : e instanceof RunStateError ? 409 : 502).send({ error: e.message });
     }

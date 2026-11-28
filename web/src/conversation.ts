@@ -66,7 +66,7 @@ export function chatOf(turns: ConversationTurn[], agent: string): ChatMessage[] 
     return {
       id: t.id,
       author: t.author,
-      who: t.author === "human" ? "You" : asks ? `${agent} · round ${rounds}` : agent,
+      who: t.author === "human" ? (t.answeredBy === "orchestrator" ? "Orchestrator" : "You") : asks ? `${agent} · round ${rounds}` : agent,
       badge: BADGE[t.kind] ?? null,
       round: asks ? parseRound(t.body) : null,
       body: t.body,

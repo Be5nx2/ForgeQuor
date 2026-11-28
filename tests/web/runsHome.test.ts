@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { gateAction, gateLabel, keepsState, nowOf, startedLabel, waitingFor, type NowInput } from "../../web/src/runsHome.js";
+import { baseBranchLabel, gateAction, gateLabel, keepsState, nowOf, startedLabel, waitingFor, type NowInput } from "../../web/src/runsHome.js";
 
 const run = (state: "running" | "waiting" | "queued" | "merged" | "paused" = "running") => ({ state, prNumber: null, resumeAt: null });
 const running = (detail: string | null, attempts = 0): NowInput => ({ steps: [{ id: "s1", detail, status: "running", attempts }], gates: [] });
@@ -54,5 +54,15 @@ describe("times and wording", () => {
     expect(gateLabel("review")).toBe("Review Gate");
     expect(gateAction("conversation")).toBe("Answer");
     expect(gateAction("final")).toBe("Open");
+  });
+});
+
+describe("baseBranchLabel", () => {
+  it("names the branch a Run's pull request goes to when it is not the default one", () => {
+    expect(baseBranchLabel({ baseBranch: "integration" })).toBe("→ integration");
+  });
+
+  it("says nothing for a Run on the default branch", () => {
+    expect(baseBranchLabel({ baseBranch: null })).toBeNull();
   });
 });

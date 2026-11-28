@@ -5,6 +5,7 @@ import { getJson, postJson, type Project, type RunDetail, type RunNote } from ".
 import { chatOf } from "../conversation";
 import { liveEvents } from "../liveEvents";
 import { approveAllOf, draftsFor, gateSummary, isComplete, verdictsOf, waitingKey, type VerdictDraft, type VerdictDrafts } from "../assetGate";
+import { autopilotMeta, canTakeOver, handBackText, signature } from "../autopilot";
 import { gateTitle, railOf, runnerLabel, resolveSelection, stepViewOf } from "../runDetail";
 import AssetGallery from "../components/AssetGallery.vue";
 import ConversationReply from "../components/ConversationReply.vue";
@@ -44,6 +45,20 @@ async function openNote(path: string) {
     note.value = await getJson(`/api/runs/${props.id}/notes?path=${encodeURIComponent(path)}`);
   } catch (e: any) {
     error.value = e.message;
+  }
+}
+
+const takingOver = ref(false);
+async function takeOver() {
+  if (!window.confirm("Take this Run over? The Orchestrator stops deciding its Gates for good; the open Gate waits for you.")) return;
+  takingOver.value = true;
+  error.value = "";
+  try {
+    run.value = await postJson(`/api/runs/${props.id}/take-over`, {});
+  } catch (e: any) {
+    error.value = e.message;
+  } finally {
+    takingOver.value = false;
   }
 }
 
@@ -134,15 +149,18 @@ onUnmounted(() => stopFollowing?.());
           <span>Workflow <b>{{ run.workflow }}</b></span>
           <span v-if="projectName">Project <b>{{ projectName }}</b></span>
           <span v-if="run.branch">Branch <b class="mono">{{ run.branch }}</b></span>
+          <span v-if="run.baseBranch">Base branch <b class="mono">{{ run.baseBranch }}</b></span>
           <span v-if="run.prUrl">Pull request <a :href="run.prUrl" target="_blank" rel="noopener">#{{ run.prNumber }}</a></span>
           <span>Iteration <b>{{ run.iteration }}</b></span>
           <span v-if="run.review">Review <b>{{ run.review }}</b></span>
+          <span v-if="autopilotMeta(run)">Autopilot <b>{{ autopilotMeta(run) }}</b></span>
           <span v-if="run.trackerRef">Tracker <b>{{ run.trackerRef }}</b></span>
           <span>Started <b>{{ new Date(run.createdAt).toLocaleString() }}</b></span>
         </div>
       </div>
       <div class="head-side">
         <StatusChip :status="runStatus(run.state)" />
+        <button v-if="canTakeOver(run)" type="button" class="btn" :disabled="takingOver" @click="takeOver">Take over</button>
         <button v-if="!OVER.includes(run.state) && !openGates.some((g) => g.actions.includes('abandon'))" type="button" class="btn btn-danger" :disabled="abandoning" @click="abandon">Abandon Run</button>
       </div>
     </div>
@@ -201,8 +219,11 @@ onUnmounted(() => stopFollowing?.());
           <details v-else-if="g.evidence" :open="g.kind !== 'review'"><summary>{{ g.kind === "review" ? "What each side said" : "Evidence" }}</summary><pre>{{ g.evidence }}</pre></details>
           <p v-if="g.decidedAt" class="muted">
             <StatusChip :status="gateStatus(g.decision ?? 'abandon')" /> {{ new Date(g.decidedAt).toLocaleString() }}
+            <span v-if="g.decidedBy === 'orchestrator'" class="badge autopilot-badge">{{ signature(g) }}</span>
           </p>
+          <p v-if="handBackText(g)" class="reco"><strong>{{ handBackText(g)!.headline }}</strong> <template v-if="handBackText(g)!.recommendation"><br /><span class="pre">{{ handBackText(g)!.recommendation }}</span></template></p>
           <pre v-if="g.feedback">{{ g.feedback }}</pre>
+          <p v-if="g.reasoning" class="muted"><em>Orchestrator's reasoning:</em> {{ g.reasoning }}</p>
           <div v-if="g === openSpec && g.actions.includes('reject')" class="field">
             <label for="spec-feedback">Feedback <span class="muted opt">(used only if you reject)</span></label>
             <textarea id="spec-feedback" v-model="specFeedback" class="feedback" placeholder="What should change?" />

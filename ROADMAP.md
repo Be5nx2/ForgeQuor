@@ -10,6 +10,44 @@ Nothing in progress.
 
 ## Next
 
+### Autopilot
+
+A Run launched on Autopilot has an Orchestrator (a Seat, Claude Opus by default, one session per Run) answer its Gates with traced Delegated Decisions, Directives given at launch, caps, Hand-backs and a Take over button; the final pull request is always merged by the human. Also a Base branch in New Run. Source: the human's wish to run complete Workflows unattended (grilled 2026-11-28). Spec: `docs/specs/autopilot.md`. ADR 0009.
+
+- [x] `ap-01` **Base branch**: the human picks the branch a Run starts from and whose pull request it targets, instead of always the default branch.
+  - Spec: `docs/specs/autopilot.md`
+  - Blocked by: none
+  - Acceptance: New Run offers a Base branch select (branches read from the remote, the Project's default first and preselected); `POST /api/runs` accepts `baseBranch` (400 when it does not exist on the remote, with a clear message); the Run stores it (schema change; null means the default branch, so existing Runs are unchanged); the worktree is created from the freshly fetched Base branch; the pull request targets it; Reviewers and Consolidator compare against it; launch checks (existing files, references, Project Workflows) read it, freshly fetched; the Run detail and the Runs list show it when it is not the default; Forge tests with a bare remote having a second branch (start, pull request base, review diff, missing branch refused, Run without it unchanged), route tests (400), front logic tested, checked in a browser.
+- [x] `ap-02` **A `bugfix` Run on Autopilot reaches Approved alone**: the human launches a `bugfix` Run with the Autopilot flag and comes back to a Run waiting only for their merge.
+  - Spec: `docs/specs/autopilot.md`
+  - Blocked by: none
+  - Acceptance: a ninth Seat `orchestrator` (Claude, Opus-class, effort `high`) set like the others (environment, Team page, New Run's Seats section, frozen with the Run); `POST /api/runs` accepts `autopilot` (flag, Directives, Gate kinds kept human, caps) validated with 400, stored and frozen with the Run (schema change); New Run has the Autopilot toggle with Directives, kept-human Gate kinds, caps under "Advanced" and a preview of which Gates are delegated; when a Gate opens on an Autopilot Run and its kind is not kept human, the Orchestrator decides it: read-only (a change outside the Run Notes fails the call), one session per Run resumed at each decision (a lost session restarts seeded with the Run's Delegated Decisions and the Directives), given the Directives, the Gate's evidence and where the Run's material lives; its answer is a strict structured decision (action, Feedback, reasoning) with one retry when invalid, validated by the Gate like a human's, abandon never offered; this ticket delegates the final Gate (approve, or reject with Feedback up to 3 delegated rejections per Gate Step); a Gate records who decided and the reasoning (schema change, older decisions read as human) and the Run detail shows Delegated Decisions with an Orchestrator mark, plus each Orchestrator call as an attempt with its Runner, model and effort; the Runs list shows an Autopilot badge; no notification for a delegated Gate, one when an Autopilot Run becomes Approved; Forge tests with a scripted Orchestrator Runner (a `bugfix` Run reaches Approved with no human decision, Directives and kept-human kinds respected, rejection loop and cap, invalid then valid answer, worktree untouched), Gate kind tests, route tests, BA harness seat list updated, checked in a browser.
+- [x] `ap-03` **Escalations and Hand-backs**: an Autopilot Run recovers from failures by itself and gives a Gate back to the human whenever the Orchestrator should not decide.
+  - Spec: `docs/specs/autopilot.md`
+  - Blocked by: `ap-02`
+  - Acceptance: the Orchestrator answers an Escalation by retry (with optional Feedback) or go back to an earlier done Step (with Feedback), never abandon, counted per failed Step against the cap of 3; a Hand-back leaves the Gate open exactly like a normal one, records its reason (cap reached, decision invalid twice, Orchestrator failure or timeout, abandon suggested) and the Orchestrator's recommendation, never decides it afterwards and keeps Autopilot on for later Gates; an Orchestrator crash, timeout or unreadable answer never opens an Escalation; a Quota-exhausted Orchestrator pauses the Run with the reset time and decides again after it; at startup every Waiting Autopilot Run whose open Gate was neither handed back nor kept human gets its decision again; a Handed-back Gate and an Escalation handed back send a notification; the Run detail shows the Hand-back reason and recommendation on the open Gate; Forge tests with a scripted Orchestrator (each Hand-back reason, Escalation retry and go back, abandon refused, Quota pause and resume, restart re-asking).
+- [x] `ap-04` **Take over**: the human stops the Orchestrator at any moment and finishes the Run themself.
+  - Spec: `docs/specs/autopilot.md`
+  - Blocked by: `ap-02`
+  - Acceptance: a route takes over a Run (404 unknown Run, 409 when it is not on Autopilot or has ended), and a Take over button sits next to Abandon while Autopilot is on; it turns Autopilot off for the rest of the Run, one way, cancels a decision in progress and leaves the open Gate waiting for the human, with the notification a normal Gate would send; a human decision on a delegated Gate wins over one the Orchestrator was still working on, whose late answer is discarded; Forge tests (Take over mid-decision, human decision racing a late answer, later Gates open for the human), route tests, checked in a browser.
+- [x] `ap-05` **Conversation and Spec Gates on Autopilot**: a `feature` Run goes from a subject to code with the Orchestrator answering the Griller and judging the spec.
+  - Spec: `docs/specs/autopilot.md`
+  - Blocked by: `ap-03`
+  - Acceptance: the Orchestrator answers each Griller round, taking the Griller's recommended answer when logical and the Directives when they apply, and confirms the summary when no open question remains; a question that is complex and has no logical recommendation is handed back, and only then; after 6 delegated turns (configurable) the Griller is told to conclude with its best summary, which the Orchestrator confirms or hands back; the Spec Gate is approved or rejected with Feedback so the Spec Writer redoes it, up to 3 delegated rejections; the transcript shows who answered each turn; Forge tests with a scripted Orchestrator and the fake Griller (full `feature` Run to the pull request on Autopilot, Directives reaching the answers, forced summary at the cap, complex question handed back).
+- [x] `ap-06` **Asset Gate and Consolidator disagreement on Autopilot**: art and review disagreements no longer wait for the human.
+  - Spec: `docs/specs/autopilot.md`
+  - Blocked by: `ap-03`
+  - Acceptance: at the Asset Gate the Orchestrator looks at every pending Asset next to its request, Art Direction and Checks and gives a verdict for each (approve, or reject with its own Feedback), the full set at once, up to 3 delegated Iterations; at a Consolidator disagreement Gate it chooses a side with its reasoning, never abandon; the same Hand-back rules apply; the Orchestrator is given the images and the replaced Asset where there is one; Forge tests with a scripted Orchestrator (an `assets` Run to Approved, a partial verdict set refused and re-asked, a rejected Asset redone, a disagreement settled), Gate kind tests.
+- [x] `ap-07` **Autopilot checked against real services**: the feature is shown working against the sandbox, and documented.
+  - Spec: `docs/specs/autopilot.md`
+  - Blocked by: `ap-05`, `ap-06`
+  - Acceptance: an opt-in BA scenario (`tests/acceptance/autopilot.ba.ts`, `BA_AUTOPILOT=1`) launches a `bugfix` Run on Autopilot against the sandbox repository with the real Opus Orchestrator and reaches Approved with no human decision, with its Delegated Decisions readable in the Run detail; the BA README lists it; the README documents Autopilot (flag, Directives, kept-human Gates, caps, Take over, Base branch, what stays human).
+  - Not done here: the dogfooding Run, split off as `ap-08` (the human launches it).
+- [ ] `ap-08` **Autopilot on Forgequor itself**: a small Forgequor roadmap item is run on Autopilot and its pull request merged by the human.
+  - Spec: `docs/specs/autopilot.md`
+  - Blocked by: `ap-07`
+  - Acceptance: a small Forgequor roadmap item is run on Autopilot, its pull request merged by the human, with a short note of what the Orchestrator got wrong or asked for.
+
 ### Effort per Seat
 
 Each Seat gains an effort level next to its Runner and model, picked from the Runner's own levels (read from the CLIs at startup), set by environment, Team page or New Run, recorded on each Step attempt. Source: Dogfood Note #2. Spec: `docs/specs/seat-effort.md`.
@@ -73,6 +111,7 @@ Small fixes found by dogfooding (Dogfood Notes triaged with `/dogfood-triage`).
 ## Icebox
 
 - Child Runs: a feature Run splitting its spec into one Run per ticket (ADR 0001).
+- Parallel implementations (from the Autopilot grilling, 2026-11-28): several worktrees and branches inside one Run (for example three Developers each trying an implementation), merged into the Run's branch without the human's approval (the Orchestrator picks or merges), the final pull request still merged by the human. Needs write Steps in parallel (ADR 0007 allows only read-only ones), a merge Step and conflict handling; overlaps Competing Runs. To reconsider after Autopilot.
 - Verifier Agent (M5 candidate, decided in the M3 grilling): a Step that runs the real app and the opt-in smoke tests and checks each acceptance criterion before the final Gate (green unit tests missed m1-03's undecidable Gates). To think through later.
 - Conductor Agent (the sprint manager), after M3: reads the roadmap, computes the frontier, spots hidden dependencies and parallel-safe items, proposes the next Runs; advisory first, then driving Child Runs. Touches ADR 0001.
 - Runner fallback when a Quota is exhausted.

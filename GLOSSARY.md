@@ -21,7 +21,7 @@ One stage of a **Workflow**, of one of a fixed set of kinds: an **Agent**'s work
 _Avoid_: Stage, phase, task
 
 **Gate**:
-A **Step** where the **Run** waits for the human, who answers, approves or rejects before it continues.
+A **Step** where the **Run** waits for the human, who answers, approves or rejects before it continues. On **Autopilot**, the **Orchestrator** answers in the human's place, except for the Gates the human kept.
 _Avoid_: Checkpoint, approval, human-in-the-loop
 
 **Escalation**:
@@ -183,6 +183,32 @@ _Avoid_: Old asset, previous art
 **Art Direction**:
 The document inside a game **Project** that fixes its visual style (palette, resolution, sprite sizes) for the **Artist**.
 _Avoid_: Style guide, art bible
+
+## Autopilot
+
+**Autopilot**:
+A setting of one **Run**, chosen at launch and frozen with it, under which an **Orchestrator** answers the Run's **Gates** instead of the human. It never abandons a Run, never merges the final pull request and never changes the **Workflow**. The human can end it for the rest of the Run with Take over.
+_Avoid_: Auto mode, unattended Run, headless Run
+
+**Orchestrator**:
+The **Seat** (Claude Opus by default) that answers **Gates** on **Autopilot**, in one session kept for the whole **Run**. It reads what the other **Agents** produced, may change nothing, and answers only through a **Delegated Decision**.
+_Avoid_: Conductor (that is the **Agent** that would choose and launch **Runs**), supervisor, auto-approver
+
+**Delegated Decision**:
+A **Gate** decision made by the **Orchestrator**, recorded with its choice, its **Feedback** and its written reasoning, and validated by the **Gate** exactly like a human's.
+_Avoid_: Auto-approval, bot decision
+
+**Hand-back**:
+An **Orchestrator** giving a **Gate** back to the human, with its reason and recommendation, because it has no logical recommendation on a complex question, a cap was reached, it failed or answered invalidly twice, or it thinks the **Run** should be abandoned. The Gate then opens as usual and **Autopilot** stays on for the next ones.
+_Avoid_: Escalation (that is the **Run** failing, not the judge)
+
+**Directives**:
+The free text given at launch that speaks for the human to the **Orchestrator**: taste, constraints, what is not negotiable, what to ask about. Frozen with the **Run**.
+_Avoid_: Prompt, instructions (those belong to an **Agent**)
+
+**Base branch**:
+The branch a **Run** starts from and whose pull request targets it; the **Project**'s default branch unless the human picks another at launch. The final pull request is always merged by the human, whatever the Base branch.
+_Avoid_: Target branch, parent branch
 
 ## Tracking
 
