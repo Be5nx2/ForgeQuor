@@ -83,7 +83,11 @@ export function renderTranscript(title: string, subject: string, turns: Turn[]):
   for (const t of turns) {
     if (t.author === "agent") parts.push(`## Round ${++round}\n\n### ${t.kind === "summary" ? "Proposed summary" : "Questions"}\n\n${t.body.trim()}`);
     else if (t.kind === "feedback") parts.push(`### Feedback\n\n${quote(t.body)}`);
-    else parts.push(`### Answer\n\n${t.kind === "confirm" ? "Confirmed." : quote(t.body)}`);
+    else {
+      // On Autopilot the Orchestrator answers for the human, and the transcript says so.
+      const by = t.answeredBy === "orchestrator" ? " (the Orchestrator, for the human)" : "";
+      parts.push(`### Answer${by}\n\n${t.kind === "confirm" ? "Confirmed." : quote(t.body)}`);
+    }
   }
   return `${parts.join("\n\n")}\n`;
 }

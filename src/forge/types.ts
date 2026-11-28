@@ -284,6 +284,8 @@ export interface ConversationTurn {
   /** What the Agent said (a round of questions, or a proposed summary), or what the human did (answered, confirmed, or reopened it with Feedback). */
   kind: "questions" | "summary" | "answer" | "confirm" | "feedback";
   body: string;
+  /** Who gave a human turn: the human, or the Orchestrator for them (an answer or a confirmation it decided on Autopilot). Null for an Agent's turn. */
+  answeredBy: "human" | "orchestrator" | null;
   createdAt: Date;
 }
 
