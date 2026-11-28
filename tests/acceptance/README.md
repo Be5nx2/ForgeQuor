@@ -14,6 +14,7 @@ Never part of `npm test`: it starts the real app, talks to GitHub and runs real 
 | `forgequor.ba.ts` §5 | Opt-in (`BA_ASSETS=1`, uses Codex): an `assets` Run drawn, rejected with Feedback, redrawn, approved, published. |
 | `team.ba.ts` `bugfix` | A buggy script pushed to the sandbox, a bug description, solo review: the Developer fixes it, the Check passes, the Reviewer passes it, the PR holds only the fix and its Review Brief has the Review. |
 | `team.ba.ts` `feature` | A subject; the suite answers the Griller's rounds in the Conversation Gate and confirms its summary, approves the spec at the spec Gate; the Architect plans, the Developer builds, duo review (Reviewers + Consolidator); the PR holds the code and the spec, no Skills or Run Notes; abandon closes it. |
+| `autopilot.ba.ts` | Opt-in (`BA_AUTOPILOT=1`, spends Opus Quota): a `bugfix` Run launched on Autopilot with the real Opus Orchestrator reaches Approved with no human decision, its pull request open for the human's merge, and its Delegated Decisions (signed Orchestrator, with reasoning, one attempt per call) are readable in the Run detail; a Gate handed back or an Escalation fails the scenario at once. The BA then abandons the Run to close the pull request. |
 | `comfort.ba.ts` §1–2 | A `developer` Run abandoned at its final Gate is archived: worktree folder, local and remote branch gone, pull request CLOSED, `archivedAt` set, and its Steps, Gates, Checks and Reviews still served; after the Claude Step `GET /api/quota` has a Claude reading with both percents and a small age. |
 | `comfort.ba.ts` §3 | No Agent: `POST /api/workflows/validate` is valid for a built-in YAML copy and lists errors for a broken one; `GET /api/team` lists the seats. |
 
@@ -32,6 +33,8 @@ Settings (environment):
 
 - `BA_MODEL` (default `haiku`): the Developer's model. Quality does not matter here.
 - `BA_ASSETS=1`: also run the `assets` scenario (Codex quota).
+- `BA_AUTOPILOT=1`: also run the `autopilot` scenario (Opus Quota for the Orchestrator, whatever `BA_MODEL` says).
+- `BA_ORCHESTRATOR_MODEL` (default: the Seat's own, `opus`): the Orchestrator's model, to make that scenario cheaper.
 - `BA_CODEX=1`: keep the second Reviewer on Codex (its default); otherwise the BA moves it to Claude. Every Claude seat runs on `BA_MODEL`.
 - `BA_DATABASE` (default `forgequor_ba`), `BA_PORT` (default `4180`): the app under test. The database is dropped and
   recreated at each run, then left in place so the UI can be inspected afterwards

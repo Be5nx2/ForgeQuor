@@ -38,10 +38,15 @@ A Run launched on Autopilot has an Orchestrator (a Seat, Claude Opus by default,
   - Spec: `docs/specs/autopilot.md`
   - Blocked by: `ap-03`
   - Acceptance: at the Asset Gate the Orchestrator looks at every pending Asset next to its request, Art Direction and Checks and gives a verdict for each (approve, or reject with its own Feedback), the full set at once, up to 3 delegated Iterations; at a Consolidator disagreement Gate it chooses a side with its reasoning, never abandon; the same Hand-back rules apply; the Orchestrator is given the images and the replaced Asset where there is one; Forge tests with a scripted Orchestrator (an `assets` Run to Approved, a partial verdict set refused and re-asked, a rejected Asset redone, a disagreement settled), Gate kind tests.
-- [ ] `ap-07` **Autopilot checked for real**: the whole feature is shown working against real services, then on Forgequor itself.
+- [x] `ap-07` **Autopilot checked against real services**: the feature is shown working against the sandbox, and documented.
   - Spec: `docs/specs/autopilot.md`
   - Blocked by: `ap-05`, `ap-06`
-  - Acceptance: an opt-in BA scenario launches a `bugfix` Run on Autopilot against the sandbox repository with the real Opus Orchestrator and reaches Approved with no human decision, with its Delegated Decisions readable in the Run detail; the BA README lists it; the README documents Autopilot (flag, Directives, kept-human Gates, caps, Take over, Base branch, what stays human); a small Forgequor roadmap item is run on Autopilot and its pull request merged by the human, with a short note of what the Orchestrator got wrong or asked for.
+  - Acceptance: an opt-in BA scenario (`tests/acceptance/autopilot.ba.ts`, `BA_AUTOPILOT=1`) launches a `bugfix` Run on Autopilot against the sandbox repository with the real Opus Orchestrator and reaches Approved with no human decision, with its Delegated Decisions readable in the Run detail; the BA README lists it; the README documents Autopilot (flag, Directives, kept-human Gates, caps, Take over, Base branch, what stays human).
+  - Not done here: the dogfooding Run, split off as `ap-08` (the human launches it).
+- [ ] `ap-08` **Autopilot on Forgequor itself**: a small Forgequor roadmap item is run on Autopilot and its pull request merged by the human.
+  - Spec: `docs/specs/autopilot.md`
+  - Blocked by: `ap-07`
+  - Acceptance: a small Forgequor roadmap item is run on Autopilot, its pull request merged by the human, with a short note of what the Orchestrator got wrong or asked for.
 
 ### Effort per Seat
 
