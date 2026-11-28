@@ -44,6 +44,8 @@ export interface TempRemote {
   pointOriginAtBare: () => void;
   /** Commits a file on `branch` of the remote, as someone else pushing. */
   advance: (file: string, content: string, opts?: { branch?: string; message?: string }) => void;
+  /** Creates `branch` on the remote from `from` (default `main`), as someone else pushing an integration branch. */
+  createBranch: (branch: string, from?: string) => void;
   /** Moves the remote's default branch (its HEAD) to `branch`, creating it from `main` if needed. */
   setDefaultBranch: (branch: string) => void;
   cleanup: () => void;
@@ -78,6 +80,9 @@ export function createRepoWithBareRemote(opts: { remote: string }): { repo: Temp
       git(clone, "add", ".");
       git(clone, "commit", "-q", "-m", message);
       git(clone, "push", "-q", "origin", branch);
+    },
+    createBranch(branch, from = "main") {
+      git(bare, "branch", branch, from);
     },
     setDefaultBranch(branch) {
       try {

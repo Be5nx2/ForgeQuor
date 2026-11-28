@@ -56,7 +56,8 @@ export interface WorkflowContext {
   project: Project;
   branch: string;
   worktreePath: string;
-  defaultBranch: string;
+  /** The branch the Run started from and whose pull request it targets: its Base branch, else the Project's default branch. */
+  baseBranch: string;
   /** Aborted when the human abandons the Run: whatever is running must stop. */
   stop: AbortSignal;
   /** The Runner and model of each Agent seat. A seat is missing when it has no usable Runner (see `seatProblems`). */

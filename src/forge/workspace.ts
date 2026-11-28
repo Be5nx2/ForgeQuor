@@ -102,18 +102,18 @@ export async function excludeFromGit(worktreePath: string, ...patterns: string[]
 }
 
 /**
- * Creates `branch` in a new worktree at `worktreePath`, from the remote's `defaultBranch`, with the Run Notes
+ * Creates `branch` in a new worktree at `worktreePath`, from the remote's `baseBranch`, with the Run Notes
  * folder in place and excluded through the repository's local exclude file (no change to the Project's files).
  */
 export async function createRunWorktree(opts: {
   repoRoot: string;
-  defaultBranch: string;
+  baseBranch: string;
   branch: string;
   worktreePath: string;
 }): Promise<void> {
-  const { repoRoot, defaultBranch, branch, worktreePath } = opts;
+  const { repoRoot, baseBranch, branch, worktreePath } = opts;
   mkdirSync(dirname(worktreePath), { recursive: true });
-  await gitOrThrow(repoRoot, "worktree", "add", "-b", branch, worktreePath, `origin/${defaultBranch}`);
+  await gitOrThrow(repoRoot, "worktree", "add", "-b", branch, worktreePath, `origin/${baseBranch}`);
 
   await excludeFromGit(worktreePath, `${RUN_NOTES_DIR}/`);
   mkdirSync(join(worktreePath, RUN_NOTES_DIR), { recursive: true });
@@ -165,18 +165,31 @@ export async function commitPaths(worktreePath: string, paths: string[], message
   return true;
 }
 
-/** Run Notes paths that some commit of the branch (since `defaultBranch`) adds. Empty when the branch is clean. */
-export async function runNotesInBranch(worktreePath: string, defaultBranch: string): Promise<string[]> {
+/** Run Notes paths that some commit of the branch (since `baseBranch`) adds. Empty when the branch is clean. */
+export async function runNotesInBranch(worktreePath: string, baseBranch: string): Promise<string[]> {
   const out = await gitOrThrow(
-    worktreePath, "log", "--name-only", "--diff-filter=A", "--format=", `origin/${defaultBranch}..HEAD`, "--", RUN_NOTES_DIR,
+    worktreePath, "log", "--name-only", "--diff-filter=A", "--format=", `origin/${baseBranch}..HEAD`, "--", RUN_NOTES_DIR,
   );
   return [...new Set(out.split("\n").filter(Boolean))];
+}
+
+/** The branches of the remote `origin` (as it answers now), sorted, `first` leading when it is among them. Empty when the remote cannot be asked. */
+export async function remoteBranches(repoRoot: string, first?: string): Promise<string[]> {
+  const out = await git(repoRoot, "ls-remote", "--heads", "origin");
+  const names = (out ?? "").split("\n").map((l) => l.split("\t")[1]?.replace(/^refs\/heads\//, "")).filter((n): n is string => !!n).sort();
+  return first && names.includes(first) ? [first, ...names.filter((n) => n !== first)] : names;
 }
 
 /** Whether the remote `origin` holds `branch`; null when it cannot be told (no network, no remote). */
 export async function remoteHasBranch(repoRoot: string, branch: string): Promise<boolean | null> {
   const out = await git(repoRoot, "ls-remote", "--heads", "origin", `refs/heads/${branch}`);
-  return out === null ? null : out.length > 0;
+  // ls-remote reads its pattern as a glob: only the exact name counts.
+  return out === null ? null : out.split("\n").some((l) => l.split("\t")[1] === `refs/heads/${branch}`);
+}
+
+/** Fetches `branch` of the remote into `origin/<branch>` whatever the clone's fetch refspec, so what is read from it is the remote's now. */
+export async function fetchBranch(repoRoot: string, branch: string): Promise<void> {
+  await gitOrThrow(repoRoot, "fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`);
 }
 
 /**

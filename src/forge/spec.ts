@@ -20,9 +20,9 @@ export function specPathOf(r: Pick<Run, "id" | "title">): string {
   return `${SPEC_DIR}/${slugify(r.title, 60) || `run-${r.id}`}.md`;
 }
 
-/** Whether the default branch the Run started from already has `path` (as last fetched). */
+/** Whether the Base branch the Run started from already has `path` (as last fetched). */
 async function onBase(ctx: WorkflowContext, path: string): Promise<boolean> {
-  return run("git", ["cat-file", "-e", `origin/${ctx.defaultBranch}:${path}`], { cwd: ctx.worktreePath }).then(() => true, () => false);
+  return run("git", ["cat-file", "-e", `origin/${ctx.baseBranch}:${path}`], { cwd: ctx.worktreePath }).then(() => true, () => false);
 }
 
 /**

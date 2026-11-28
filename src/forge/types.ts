@@ -123,6 +123,8 @@ export interface Run {
   state: RunState;
   branch: string | null;
   worktreePath: string | null;
+  /** The branch the Run starts from and whose pull request it targets; null for the Project's default branch (as it is when the Run starts). */
+  baseBranch: string | null;
   prNumber: number | null;
   prUrl: string | null;
   /** When a Paused Run restarts its current Step (the Runner's Quota reset time); null otherwise. */

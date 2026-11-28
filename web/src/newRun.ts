@@ -76,6 +76,14 @@ export function gatesSentence(p: Preview): string {
   return `${p.conditionalGates ? "Up to " + n : n} will need you.`;
 }
 
+/**
+ * The Base branch to send at launch: the one picked, unless it is the Project's default branch (or nothing is known yet),
+ * which is sent as nothing so that the Run follows the default branch as it is when it starts.
+ */
+export function baseBranchToSend(picked: string, defaultBranch: string): string | undefined {
+  return picked && picked !== defaultBranch ? picked : undefined;
+}
+
 /** The part of a Quota status the hint reads (the API's, with its dates as strings). */
 export interface QuotaFigures {
   vendor: string;

@@ -134,6 +134,7 @@ onUnmounted(() => stopFollowing?.());
           <span>Workflow <b>{{ run.workflow }}</b></span>
           <span v-if="projectName">Project <b>{{ projectName }}</b></span>
           <span v-if="run.branch">Branch <b class="mono">{{ run.branch }}</b></span>
+          <span v-if="run.baseBranch">Base branch <b class="mono">{{ run.baseBranch }}</b></span>
           <span v-if="run.prUrl">Pull request <a :href="run.prUrl" target="_blank" rel="noopener">#{{ run.prNumber }}</a></span>
           <span>Iteration <b>{{ run.iteration }}</b></span>
           <span v-if="run.review">Review <b>{{ run.review }}</b></span>

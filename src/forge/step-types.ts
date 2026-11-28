@@ -137,7 +137,7 @@ export function publishStepType(publicationOf: (run: WorkflowContext["run"]) => 
     if (!(await ctx.stillRunning())) return stop;
     const publication = await publicationOf(ctx.run);
     await publication?.prepare?.(ctx);
-    const notes = await runNotesInBranch(ctx.worktreePath, ctx.defaultBranch);
+    const notes = await runNotesInBranch(ctx.worktreePath, ctx.baseBranch);
     if (notes.length) {
       await ctx.openGate("escalation", "A commit adds Run Notes, so the branch was not pushed.", notes.join("\n"));
       return stop;

@@ -14,7 +14,7 @@ Nothing in progress.
 
 A Run launched on Autopilot has an Orchestrator (a Seat, Claude Opus by default, one session per Run) answer its Gates with traced Delegated Decisions, Directives given at launch, caps, Hand-backs and a Take over button; the final pull request is always merged by the human. Also a Base branch in New Run. Source: the human's wish to run complete Workflows unattended (grilled 2026-11-28). Spec: `docs/specs/autopilot.md`. ADR 0009.
 
-- [ ] `ap-01` **Base branch**: the human picks the branch a Run starts from and whose pull request it targets, instead of always the default branch.
+- [x] `ap-01` **Base branch**: the human picks the branch a Run starts from and whose pull request it targets, instead of always the default branch.
   - Spec: `docs/specs/autopilot.md`
   - Blocked by: none
   - Acceptance: New Run offers a Base branch select (branches read from the remote, the Project's default first and preselected); `POST /api/runs` accepts `baseBranch` (400 when it does not exist on the remote, with a clear message); the Run stores it (schema change; null means the default branch, so existing Runs are unchanged); the worktree is created from the freshly fetched Base branch; the pull request targets it; Reviewers and Consolidator compare against it; launch checks (existing files, references, Project Workflows) read it, freshly fetched; the Run detail and the Runs list show it when it is not the default; Forge tests with a bare remote having a second branch (start, pull request base, review diff, missing branch refused, Run without it unchanged), route tests (400), front logic tested, checked in a browser.

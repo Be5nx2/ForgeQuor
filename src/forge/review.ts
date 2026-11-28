@@ -87,7 +87,7 @@ export function parseConsolidation(text: string): ParsedReview {
 /** What a Reviewer's prompt is built from. */
 export interface ReviewerPromptInput {
   task: string;
-  defaultBranch: string;
+  baseBranch: string;
   notePath: string;
   /** The human's Feedback on earlier rejections of the Run, oldest first. */
   feedbacks: string[];
@@ -108,8 +108,8 @@ const reviewedAgainst = ({ spec, summary }: { spec?: { path: string; content: st
       : "";
 
 /** The Reviewer's prompt: the task, the human's Feedback, the change to read and, on a retry, what was wrong with the last Review. */
-export function reviewerPrompt({ task, defaultBranch, notePath, feedbacks, problem, summary, spec }: ReviewerPromptInput): string {
-  const base = `origin/${defaultBranch}`;
+export function reviewerPrompt({ task, baseBranch, notePath, feedbacks, problem, summary, spec }: ReviewerPromptInput): string {
+  const base = `origin/${baseBranch}`;
   let prompt = `Review the change on this Run's branch.
 
 What was asked (the task, which is the spec for this Run):
@@ -122,7 +122,7 @@ ${task}`;
   }
   prompt += `
 
-The change is everything since the default branch: run \`git log ${base}..HEAD --oneline\` and \`git diff ${base}...HEAD\`. Read the files it touches in full where the diff is not enough. Read the repository's own instructions and coding standards to know what the Project expects.
+The change is everything since the branch the Run started from (\`${base}\`): run \`git log ${base}..HEAD --oneline\` and \`git diff ${base}...HEAD\`. Read the files it touches in full where the diff is not enough. Read the repository's own instructions and coding standards to know what the Project expects.
 
 Give your Review as your final message, in the fixed format, ending with the verdict line (you may also write it to ${notePath}).`;
   if (problem) prompt += `\n\nYour previous try could not be used: ${problem}`;
@@ -166,7 +166,7 @@ export interface ReviewInput {
 /** What the Consolidator's prompt is built from. */
 export interface ConsolidatorPromptInput {
   task: string;
-  defaultBranch: string;
+  baseBranch: string;
   notePath: string;
   reviews: ReviewInput[];
   feedbacks: string[];
@@ -176,8 +176,8 @@ export interface ConsolidatorPromptInput {
 }
 
 /** The Consolidator's prompt: the task, the human's Feedback, both Reviews and the change to check them against. */
-export function consolidatorPrompt({ task, defaultBranch, notePath, reviews, feedbacks, problem, summary, spec }: ConsolidatorPromptInput): string {
-  const base = `origin/${defaultBranch}`;
+export function consolidatorPrompt({ task, baseBranch, notePath, reviews, feedbacks, problem, summary, spec }: ConsolidatorPromptInput): string {
+  const base = `origin/${baseBranch}`;
   let prompt = `Consolidate the Reviews of the change on this Run's branch into one.
 
 What was asked (the task, which is the spec for this Run):
@@ -192,7 +192,7 @@ ${task}`;
 
 --- End of the Reviews ---
 
-The change is everything since the default branch: run \`git log ${base}..HEAD --oneline\` and \`git diff ${base}...HEAD\`. Read the files it touches in full where the diff is not enough, and check each remark above against them.
+The change is everything since the branch the Run started from (\`${base}\`): run \`git log ${base}..HEAD --oneline\` and \`git diff ${base}...HEAD\`. Read the files it touches in full where the diff is not enough, and check each remark above against them.
 
 Give the one Review as your final message, in the fixed format, ending with the verdict line (you may also write it to ${notePath}).`;
   if (problem) prompt += `\n\nYour previous try could not be used: ${problem}`;
@@ -311,7 +311,7 @@ export async function runReviewer(run: StepRun, seat: ReviewerSeat & { noun?: st
     title: reviewerLabel(seat.name),
     instructions: reviewerInstructions(seat.notePath),
     prompt: ({ feedbacks, problem }) =>
-      reviewerPrompt({ task: ctx.run.task, defaultBranch: ctx.defaultBranch, notePath: seat.notePath, feedbacks, problem, summary, spec }),
+      reviewerPrompt({ task: ctx.run.task, baseBranch: ctx.baseBranch, notePath: seat.notePath, feedbacks, problem, summary, spec }),
     parse: parseReview,
   });
 }
@@ -329,7 +329,7 @@ export async function runConsolidator(run: StepRun, reviews: ReviewInput[]): Pro
     noun: "Consolidator",
     instructions: consolidatorInstructions(CONSOLIDATED_NOTE),
     prompt: ({ feedbacks, problem }) =>
-      consolidatorPrompt({ task: ctx.run.task, defaultBranch: ctx.defaultBranch, notePath: CONSOLIDATED_NOTE, reviews, feedbacks, problem, summary, spec }),
+      consolidatorPrompt({ task: ctx.run.task, baseBranch: ctx.baseBranch, notePath: CONSOLIDATED_NOTE, reviews, feedbacks, problem, summary, spec }),
     parse: parseConsolidation,
   });
   if ("stop" in reviewed || reviewed.verdict !== "disagreement") return reviewed;

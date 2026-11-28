@@ -30,3 +30,6 @@ export class DogfoodExportError extends Error {}
 
 /** The code host failed while a Project's removal abandoned one of its Runs: the removal stopped there, the Project and its mark stay. */
 export class RemovalInterruptedError extends Error {}
+
+/** A Base branch the remote does not hold (or cannot be asked about): refused at launch. */
+export class InvalidBaseBranchError extends InvalidInputError {}

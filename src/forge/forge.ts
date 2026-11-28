@@ -25,7 +25,7 @@ import { reviewStepType } from "./review.js";
 import { buildSeats, type RunnerName, type SeatSettings } from "./seats.js";
 import { createTeamStore, parseSeatOverrides, settingsOf, withOverrides, type Team, type TeamChange } from "./team.js";
 import { builtInExtensions } from "./builtin.js";
-import { AssetNotFoundError, DogfoodExportError, DogfoodNoteNotFoundError, DogfoodNoteTransitionError, GateError, InvalidInputError, InvalidSeatError, RemovalInterruptedError, RunNotFoundError, RunStateError, SeatLockedError } from "./errors.js";
+import { AssetNotFoundError, DogfoodExportError, DogfoodNoteNotFoundError, DogfoodNoteTransitionError, GateError, InvalidBaseBranchError, InvalidInputError, InvalidSeatError, RemovalInterruptedError, RunNotFoundError, RunStateError, SeatLockedError } from "./errors.js";
 import type { Extension, InputProducer } from "./extension.js";
 import { allows, escalationGate, finalGate, offered, refusal, reviewGate, type GateKindModule, type GateOutcome } from "./gates.js";
 import { goBackChoices, redoFailedSteps, redoSteps, redoSet, type StepRow } from "./step-states.js";
@@ -62,10 +62,10 @@ import type {
   WorkflowValidation,
 } from "./types.js";
 import { offeredSkillPacks, placeSkillPacks, SHARED_SKILL_PACK, SKILLS_ROOT } from "./skill-pack.js";
-import { createRunWorktree, existsInBranch, inspectRepository, listInBranch, readInBranch, RegistrationError, refreshDefaultBranch, remoteHasBranch, removeRunWorktree, repositoryPath, runFoldersUnder, slugify } from "./workspace.js";
+import { createRunWorktree, existsInBranch, inspectRepository, listInBranch, readInBranch, RegistrationError, fetchBranch, refreshDefaultBranch, remoteBranches, remoteHasBranch, removeRunWorktree, repositoryPath, runFoldersUnder, slugify } from "./workspace.js";
 
 export type { SeatSettings };
-export { RegistrationError, AssetNotFoundError, DogfoodExportError, DogfoodNoteNotFoundError, DogfoodNoteTransitionError, GateError, InvalidInputError, InvalidSeatError, RemovalInterruptedError, RunNotFoundError, RunStateError, SeatLockedError };
+export { RegistrationError, AssetNotFoundError, DogfoodExportError, DogfoodNoteNotFoundError, DogfoodNoteTransitionError, GateError, InvalidBaseBranchError, InvalidInputError, InvalidSeatError, RemovalInterruptedError, RunNotFoundError, RunStateError, SeatLockedError };
 export type * from "./types.js";
 
 export interface Forge {
@@ -103,30 +103,35 @@ export interface Forge {
   /** Sets where a Project keeps its Art Direction document and its Assets (repository paths). Applies to Runs started afterwards; throws an InvalidInputError for a path outside the repository. */
   setArt(projectId: number, art: { artDirectionPath: string; artFolder: string }): Promise<Project>;
   /**
-   * What the Run form needs to know about a Project's art, read from its default branch freshly fetched: whether the Art
+   * What the Run form needs to know about a Project's art, read from `baseBranch` (the default branch when none) freshly fetched: whether the Art
    * Direction is there, its `Default size`, the reference images it names that exist, and every PNG of the repository.
    */
-  artInfo(projectId: number): Promise<ArtInfo>;
+  artInfo(projectId: number, baseBranch?: string | null): Promise<ArtInfo>;
+  /**
+   * The branches a Run of the Project can start from: the remote's own, asked now, the Project's default branch first.
+   * Empty when the remote cannot be reached.
+   */
+  listBranches(projectId: number): Promise<{ default: string; branches: string[] }>;
   /**
    * The Workflows a Project can launch, for its Run form: the built-in ones and those of the Project's own
-   * `forgequor/workflows/*.yaml`, read from its default branch freshly fetched. A Project Workflow named like a built-in
+   * `forgequor/workflows/*.yaml`, read from `baseBranch` (the default branch when none) freshly fetched. A Project Workflow named like a built-in
    * replaces it; an invalid one is listed with its errors. If the remote cannot be reached, only the built-in ones are
    * listed, with `problem` saying why.
    */
-  listWorkflows(projectId: number): Promise<WorkflowList>;
+  listWorkflows(projectId: number, baseBranch?: string | null): Promise<WorkflowList>;
   /**
    * Whether YAML text is a Workflow this Forgequor can launch, with every error found (empty when valid): the same
    * check as launch, stored nowhere. Given a Project, refuses one the Forge core does not know.
    */
   validateWorkflow(yaml: string, projectId?: number): Promise<WorkflowValidation>;
   /**
-   * Creates a Run of the given Workflow (`developer` when omitted; an unknown name or an invalid Project Workflow is refused, the Project's Workflows being read from its freshly fetched default branch) and starts it in the background; follow it with `getRun`. A `developer` Run takes a task, an `assets` Run
+   * Creates a Run of the given Workflow (`developer` when omitted; an unknown name or an invalid Project Workflow is refused, the Project's Workflows being read from its freshly fetched Base branch, which must exist on the remote or the Run is refused) and starts it in the background; follow it with `getRun`. A `developer` Run takes a task, an `assets` Run
    * its Asset Requests; the input is refused with an error saying what is wrong before anything starts. A Project already at its concurrent Runs
    * limit leaves the new Run Queued; it starts by itself, in creation order, when a slot frees up. `seats` overrides
    * seats for this Run only, checked like the Team page (an InvalidSeatError for an unknown seat or Runner, a
    * SeatLockedError for a field the environment holds); the Run freezes its effective seats when it first starts.
    */
-  startRun(input: RunInput & { projectId: number; trackerRef?: string; workflow?: string; seats?: SeatSettings }): Promise<Run>;
+  startRun(input: RunInput & { projectId: number; trackerRef?: string; workflow?: string; seats?: SeatSettings; baseBranch?: string | null }): Promise<Run>;
   getRun(id: number): Promise<RunDetail>;
   /** One of an Archived Run's kept Run Notes, by its path; throws a RunNotFoundError when the Run has no such note. */
   getRunNote(runId: number, path: string): Promise<RunNote>;
@@ -287,6 +292,7 @@ function toRun(r: Record<string, any>): Run {
     state: r.state,
     branch: r.branch,
     worktreePath: r.worktree_path,
+    baseBranch: r.base_branch,
     prNumber: r.pr_number,
     prUrl: r.pr_url,
     resumeAt: r.resume_at,
@@ -363,7 +369,7 @@ function toGate(r: Record<string, any>, actions: GateAction[]): Gate {
   };
 }
 
-const RUN_COLUMNS = "id, project_id, workflow, iteration, title, task, tracker_ref, review_mode, state, branch, worktree_path, pr_number, pr_url, resume_at, created_at, archived_at";
+const RUN_COLUMNS = "id, project_id, workflow, iteration, title, task, tracker_ref, review_mode, state, branch, worktree_path, base_branch, pr_number, pr_url, resume_at, created_at, archived_at";
 /** The same columns, read through the alias `r` in a query that joins another table. */
 const RUN_COLUMNS_OF_R = RUN_COLUMNS.split(", ").map((c) => `r.${c}`).join(", ");
 
@@ -895,6 +901,32 @@ export function createForge(deps: ForgeDeps): Forge {
     return fresh;
   }
 
+  /**
+   * The branch a Run is based on, the remote fetched now: `baseBranch` when it names one other than the default branch
+   * (it must exist on the remote), else the default branch. `branch` is what to read; `stored` is what the Run keeps
+   * (null for the default branch). Throws an InvalidBaseBranchError for a branch the remote does not hold or cannot be asked about.
+   */
+  async function freshBase(project: Project, baseBranch?: string | null): Promise<{ branch: string; stored: string | null }> {
+    const requested = baseBranch?.trim() || null;
+    const fresh = await freshDefaultBranch(project.id, project.localPath).catch((e) => {
+      if (requested) throw new InvalidBaseBranchError(`Base branch "${requested}" could not be checked: the remote could not be reached (${e?.message ?? e}).`);
+      throw e;
+    });
+    if (!requested || requested === fresh) return { branch: fresh, stored: null };
+    const there = await remoteHasBranch(project.localPath, requested);
+    if (there !== true) {
+      throw new InvalidBaseBranchError(
+        there === false
+          ? `Base branch "${requested}" does not exist on the remote: pick one of its branches.`
+          : `Base branch "${requested}" could not be checked: the remote could not be reached.`,
+      );
+    }
+    await fetchBranch(project.localPath, requested).catch((e) => {
+      throw new InvalidBaseBranchError(`Base branch "${requested}" could not be fetched: ${e?.message ?? e}`);
+    });
+    return { branch: requested, stored: requested };
+  }
+
   /** The Workflows the Project can launch, its own read from `branch` (its default branch, fetched now when not given; null: none is read). */
   async function projectWorkflows(project: Project, branch?: string | null): Promise<ResolvedWorkflow[]> {
     return resolveWorkflows(project.localPath, branch === undefined ? await freshDefaultBranch(project.id, project.localPath) : branch, workflowKit());
@@ -925,13 +957,15 @@ export function createForge(deps: ForgeDeps): Forge {
     try {
       const branch = run.branch ?? `forgequor/${run.id}-${slugify(run.title) || "run"}`;
       const worktreePath = run.worktreePath ?? join(deps.worktreesRoot, `${slugify(project.name)}-${project.id}`, `run-${run.id}`);
-      let defaultBranch = project.defaultBranch;
+      let baseBranch = run.baseBranch ?? project.defaultBranch;
       if (!existsSync(worktreePath)) {
-        defaultBranch = await onePerRepository(project.localPath, async () => {
+        baseBranch = await onePerRepository(project.localPath, async () => {
           const fresh = await refreshDefaultBranch(project.localPath);
           await pool.query("UPDATE projects SET default_branch = $2 WHERE id = $1", [project.id, fresh]);
-          await createRunWorktree({ repoRoot: project.localPath, defaultBranch: fresh, branch, worktreePath });
-          return fresh;
+          const base = run.baseBranch ?? fresh;
+          if (run.baseBranch) await fetchBranch(project.localPath, base);
+          await createRunWorktree({ repoRoot: project.localPath, baseBranch: base, branch, worktreePath });
+          return base;
         });
       }
       // Every start and restart: a Skill that went missing is put back.
@@ -952,14 +986,14 @@ export function createForge(deps: ForgeDeps): Forge {
         project,
         branch,
         worktreePath,
-        defaultBranch,
+        baseBranch,
         stop,
         agents,
         seatProblems,
         records,
         publishPullRequest: (brief) =>
           publishPullRequest(
-            { run, project, worktreePath, branch, defaultBranch, records, changed: () => changed(run.id), stillRunning: () => stillRunning(run.id), codeHost: deps.codeHost },
+            { run, project, worktreePath, branch, baseBranch, records, changed: () => changed(run.id), stillRunning: () => stillRunning(run.id), codeHost: deps.codeHost },
             brief,
           ),
         stepTimeoutMs,
@@ -1088,11 +1122,19 @@ export function createForge(deps: ForgeDeps): Forge {
       return toProject(rows[0]);
     },
 
-    async artInfo(projectId) {
+    async listBranches(projectId) {
       const { rows } = await pool.query(`SELECT ${COLUMNS} FROM projects WHERE id = $1`, [projectId]);
       if (!rows[0]) throw new Error(`No Project ${projectId}.`);
       const project = toProject(rows[0]);
-      const branch = await freshDefaultBranch(projectId, project.localPath);
+      const fresh = await freshDefaultBranch(projectId, project.localPath);
+      return { default: fresh, branches: await remoteBranches(project.localPath, fresh) };
+    },
+
+    async artInfo(projectId, baseBranch) {
+      const { rows } = await pool.query(`SELECT ${COLUMNS} FROM projects WHERE id = $1`, [projectId]);
+      if (!rows[0]) throw new Error(`No Project ${projectId}.`);
+      const project = toProject(rows[0]);
+      const { branch } = await freshBase(project, baseBranch);
       const files = await listInBranch(project.localPath, branch);
       const images = files.filter((f) => f.endsWith(".png"));
       const text = await readInBranch(project.localPath, branch, project.artDirectionPath);
@@ -1105,14 +1147,15 @@ export function createForge(deps: ForgeDeps): Forge {
       return () => void listeners.delete(listener);
     },
 
-    async listWorkflows(projectId) {
+    async listWorkflows(projectId, baseBranch) {
       const { rows: found } = await pool.query(`SELECT ${COLUMNS} FROM projects WHERE id = $1`, [projectId]);
       if (!found[0]) throw new Error(`No Project ${projectId}.`);
       const project = toProject(found[0]);
       try {
-        const resolved = await projectWorkflows(project);
+        const resolved = await projectWorkflows(project, (await freshBase(project, baseBranch)).branch);
         return { workflows: resolved.map((r) => r.option), problem: null };
       } catch (e: any) {
+        if (e instanceof InvalidBaseBranchError) throw e;
         const builtIn = await projectWorkflows(project, null);
         return { workflows: builtIn.map((r) => r.option), problem: `The Project's own Workflows could not be read: ${e?.message ?? e}` };
       }
@@ -1126,7 +1169,7 @@ export function createForge(deps: ForgeDeps): Forge {
       return validateWorkflowText(yaml, workflowKit());
     },
 
-    async startRun({ projectId, trackerRef, workflow = "developer", seats, ...input }) {
+    async startRun({ projectId, trackerRef, workflow = "developer", seats, baseBranch, ...input }) {
       // Refused before anything else, as the Team page refuses a bad change.
       const seatOverrides = parseSeatOverrides(envSettings, seats, await teamStore.effective(), catalog);
       const { rows: found } = await pool.query(`SELECT ${COLUMNS} FROM projects WHERE id = $1`, [projectId]);
@@ -1136,13 +1179,15 @@ export function createForge(deps: ForgeDeps): Forge {
       // What a Run starts from is the default branch as it is on the remote now: fetched once, here, for the Project's
       // Workflows and for whatever the launch checks ask of the repository. A remote out of reach leaves the Project's
       // Workflows unread; the Run is still created and opens an Escalation when its worktree cannot be made.
-      let fresh: Promise<string> | undefined;
-      const freshBranch = () => (fresh ??= freshDefaultBranch(projectId, project.localPath));
       let unreadable = "";
-      const branch = await freshBranch().catch((e) => {
+      let base: { branch: string; stored: string | null } | null = null;
+      try {
+        base = await freshBase(project, baseBranch);
+      } catch (e: any) {
+        if (e instanceof InvalidBaseBranchError) throw e;
         unreadable = ` (the Project's own Workflows could not be read: ${e?.message ?? e})`;
-        return null;
-      });
+      }
+      const branch = base?.branch ?? null;
       const chosen = (await projectWorkflows(project, branch)).find((r) => r.option.name === workflow);
       if (!chosen) throw new Error(`Unknown Workflow "${workflow}"${unreadable}.`);
       if (!chosen.workflow) throw new Error(describeInvalid(chosen.option));
@@ -1150,15 +1195,15 @@ export function createForge(deps: ForgeDeps): Forge {
       const plan = flow.plan(input);
       const review = reviewModeOf(flow, input.review);
       // Refused now, not after a Quota-costly generation.
-      await plan.check?.({ project, exists: async (path) => existsInBranch(project.localPath, await freshBranch(), path) });
+      await plan.check?.({ project, exists: async (path) => branch !== null && (await existsInBranch(project.localPath, branch, path)) });
       const client = await pool.connect();
       let runId: number;
       try {
         await client.query("BEGIN");
         const { rows } = await client.query(
-          `INSERT INTO runs (project_id, workflow, title, task, tracker_ref, state, definition, inputs, review_mode, seat_overrides)
-           VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9) RETURNING id`,
-          [projectId, workflow, plan.title, plan.task, trackerRef?.trim() || null, JSON.stringify(flow.definition), JSON.stringify(plan.given ?? flow.inputs), review, Object.keys(seatOverrides).length ? JSON.stringify(seatOverrides) : null],
+          `INSERT INTO runs (project_id, workflow, title, task, tracker_ref, state, definition, inputs, review_mode, seat_overrides, base_branch)
+           VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9, $10) RETURNING id`,
+          [projectId, workflow, plan.title, plan.task, trackerRef?.trim() || null, JSON.stringify(flow.definition), JSON.stringify(plan.given ?? flow.inputs), review, Object.keys(seatOverrides).length ? JSON.stringify(seatOverrides) : null, base?.stored ?? null],
         );
         runId = Number(rows[0].id);
         await plan.store?.(client, runId, project);

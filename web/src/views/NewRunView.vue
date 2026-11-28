@@ -6,13 +6,15 @@ import { getJson, postJson, type ArtInfo, type AssetKind, type Project, type Quo
 import EmptyState from "../components/EmptyState.vue";
 import ErrorState from "../components/ErrorState.vue";
 import LoadingState from "../components/LoadingState.vue";
-import { gatesSentence, previewOf, quotaHint } from "../newRun";
+import { baseBranchToSend, gatesSentence, previewOf, quotaHint } from "../newRun";
 
 const router = useRouter();
 const route = useRoute();
 
 const projects = ref<Project[]>([]);
-const form = ref({ projectId: "", workflow: "developer", task: "", title: "", trackerRef: "", review: "solo" as ReviewMode });
+const form = ref({ projectId: "", workflow: "developer", task: "", title: "", trackerRef: "", review: "solo" as ReviewMode, baseBranch: "" });
+/** The chosen Project's remote branches, its default one first: what a Run can start from. */
+const branches = ref<{ default: string; branches: string[] }>({ default: "", branches: [] });
 /** The chosen Project's Workflows (built-in and its own), and why its own could not be read. */
 const workflows = ref<WorkflowOption[]>([]);
 const workflowsProblem = ref("");
@@ -159,6 +161,7 @@ async function start() {
       title: form.value.title || undefined,
       trackerRef: form.value.trackerRef || undefined,
       seats: seatOverrides(),
+      baseBranch: baseBranchToSend(form.value.baseBranch, branches.value.default),
     });
     form.value = { ...form.value, task: "", title: "", trackerRef: "" };
     assets.value = [newAsset()];
@@ -184,29 +187,48 @@ const lockedSeats = computed(() => (team.value?.seats ?? []).filter(lockedBy).le
 
 onMounted(loadProjects);
 onMounted(loadSeats);
-// The Art Direction's default size presets the Assets not yet filled in; a Project without images or Art Direction offers nothing.
+/**
+ * Reads what the chosen Project holds on the chosen Base branch (its Workflows, its art), the remote fetched now: the Run
+ * will start from that branch, so that is what the form offers. The Art Direction's default size presets the Assets not yet
+ * filled in; a Project without images or Art Direction offers nothing.
+ */
+async function loadFromBranch() {
+  const id = form.value.projectId;
+  const base = baseBranchToSend(form.value.baseBranch, branches.value.default);
+  const query = base ? `?baseBranch=${encodeURIComponent(base)}` : "";
+  // Shown before any request: reading the Project's art facts already fetches its remote.
+  workflows.value = [];
+  workflowsProblem.value = "";
+  workflowsLoading.value = !!id;
+  const none: ArtInfo = { present: false, defaultSize: null, references: [], images: [] };
+  const fetched = id ? await getJson<ArtInfo>(`/api/projects/${id}/art-info${query}`).catch(() => none) : none;
+  const noWorkflows: WorkflowList = { workflows: [], problem: null };
+  const list = id ? await getJson<WorkflowList>(`/api/projects/${id}/workflows${query}`).catch((e): WorkflowList => ({ workflows: [], problem: `Could not load the Workflows: ${e.message}` })) : noWorkflows;
+  // A quicker switch to another Project or branch already moved on: drop this answer.
+  if (form.value.projectId !== id || form.value.baseBranch !== (base ?? branches.value.default)) return;
+  workflowsLoading.value = false;
+  workflows.value = list.workflows.filter((w) => !w.errors.length);
+  invalidWorkflows.value = list.workflows.length - workflows.value.length;
+  workflowsProblem.value = list.problem ?? "";
+  // The Workflow picked for the previous Project may not exist here: fall back to the first one.
+  if (!workflows.value.some((w) => w.name === form.value.workflow)) form.value.workflow = workflows.value[0]?.name ?? "developer";
+  art.value = fetched;
+  // References are the previous Project's images; the preset size is the new Project's.
+  assets.value = assets.value.map((a) => (a.name || a.description ? { ...a, references: [] } : newAsset()));
+}
+// Another Project: its branches are read first (the default one is preselected), then what it holds on that branch.
 watch(
   () => form.value.projectId,
   async (id) => {
-    // Shown before any request: reading the Project's art facts already fetches its remote.
-    workflows.value = [];
-    workflowsProblem.value = "";
-    workflowsLoading.value = !!id;
-    const none: ArtInfo = { present: false, defaultSize: null, references: [], images: [] };
-    const fetched = id ? await getJson<ArtInfo>(`/api/projects/${id}/art-info`).catch(() => none) : none;
-    const noWorkflows: WorkflowList = { workflows: [], problem: null };
-    const list = id ? await getJson<WorkflowList>(`/api/projects/${id}/workflows`).catch((e): WorkflowList => ({ workflows: [], problem: `Could not load the Workflows: ${e.message}` })) : noWorkflows;
-    // A quicker switch to another Project already moved on: drop this answer.
-    if (form.value.projectId !== id) return;
-    workflowsLoading.value = false;
-    workflows.value = list.workflows.filter((w) => !w.errors.length);
-    invalidWorkflows.value = list.workflows.length - workflows.value.length;
-    workflowsProblem.value = list.problem ?? "";
-    // The Workflow picked for the previous Project may not exist here: fall back to the first one.
-    if (!workflows.value.some((w) => w.name === form.value.workflow)) form.value.workflow = workflows.value[0]?.name ?? "developer";
-    art.value = fetched;
-    // References are the previous Project's images; the preset size is the new Project's.
-    assets.value = assets.value.map((a) => (a.name || a.description ? { ...a, references: [] } : newAsset()));
+    branches.value = { default: "", branches: [] };
+    form.value.baseBranch = "";
+    if (id) {
+      const found = await getJson<{ default: string; branches: string[] }>(`/api/projects/${id}/branches`).catch(() => null);
+      if (form.value.projectId !== id) return;
+      if (found) branches.value = found;
+      form.value.baseBranch = found?.default ?? "";
+    }
+    await loadFromBranch();
   },
   { immediate: true },
 );
@@ -232,6 +254,13 @@ watch(
           <select id="nr-project" v-model="form.projectId">
             <option v-for="p in projects" :key="p.id" :value="String(p.id)">{{ projectLabel(p) }}</option>
           </select>
+        </div>
+        <div class="field">
+          <label for="nr-base">Base branch</label>
+          <select id="nr-base" v-model="form.baseBranch" :disabled="!branches.branches.length" @change="loadFromBranch">
+            <option v-for="b in branches.branches" :key="b" :value="b">{{ b }}{{ b === branches.default ? " (default)" : "" }}</option>
+          </select>
+          <span class="hint">{{ branches.branches.length ? "The Run starts from this branch, and its pull request targets it." : "The remote's branches could not be read: the Run starts from the default branch." }}</span>
         </div>
         <div class="field">
           <span id="nr-wf" class="label">Workflow</span>
