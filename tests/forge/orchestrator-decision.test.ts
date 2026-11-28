@@ -109,8 +109,9 @@ describe("the Autopilot settings of a launch", () => {
     expect(delegates(on, "conversation")).toBe(true);
     expect(delegates(on, "spec")).toBe(true);
     expect(delegates({ ...on, keepHuman: ["spec"] }, "spec")).toBe(false);
-    expect(delegates(on, "asset")).toBe(false);
-    expect(delegates(on, "review")).toBe(false);
+    expect(delegates(on, "asset")).toBe(true);
+    expect(delegates(on, "review")).toBe(true);
+    expect(delegates({ ...on, keepHuman: ["asset"] }, "asset")).toBe(false);
   });
 });
 
