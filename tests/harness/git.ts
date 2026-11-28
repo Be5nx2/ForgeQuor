@@ -82,15 +82,15 @@ export function createRepoWithBareRemote(opts: { remote: string }): { repo: Temp
       git(clone, "push", "-q", "origin", branch);
     },
     createBranch(branch, from = "main") {
-      git(bare, "branch", branch, from);
+      execFileSync("git", ["--git-dir", bare, "branch", branch, from], { encoding: "utf8" });
     },
     setDefaultBranch(branch) {
       try {
-        git(bare, "branch", branch, "main");
+        execFileSync("git", ["--git-dir", bare, "branch", branch, "main"], { encoding: "utf8" });
       } catch {
         // already exists
       }
-      git(bare, "symbolic-ref", "HEAD", `refs/heads/${branch}`);
+      execFileSync("git", ["--git-dir", bare, "symbolic-ref", "HEAD", `refs/heads/${branch}`], { encoding: "utf8" });
     },
     cleanup() {
       for (const p of [bare, ...scratch]) rmSync(p, { recursive: true, force: true });
