@@ -518,6 +518,14 @@ export function createForge(deps: ForgeDeps): Forge {
       const { actions, redo } = await withRedo(await gateOf(rows[0]));
       return { actions, redo };
     },
+    materialOf: async (gateId) => {
+      const { rows } = await pool.query("SELECT * FROM gates WHERE id = $1", [gateId]);
+      if (!rows[0]) return null;
+      const gate = await gateOf(rows[0]);
+      const run = await pool.query("SELECT r.worktree_path, p.art_direction_path FROM runs r JOIN projects p ON p.id = r.project_id WHERE r.id = $1", [gate.runId]);
+      if (!run.rows[0]?.worktree_path) return null;
+      return (await gateKinds.get(gate.kind)?.material?.(gate, { worktreePath: run.rows[0].worktree_path, artDirectionPath: run.rows[0].art_direction_path })) ?? null;
+    },
     decide: async (input, by) => {
       const { rows } = await pool.query("SELECT run_id FROM gates WHERE id = $1", [input.gateId]);
       if (!rows[0]) return decide(input, by);
@@ -941,6 +949,8 @@ export function createForge(deps: ForgeDeps): Forge {
     );
     changed(runId);
     if (!rows[0]) return;
+    // A Run on Autopilot has no final Gate to say it waits for the merge (an `assets` Run ends at its pull request).
+    if ((await pool.query("SELECT autopilot IS NOT NULL AS on FROM runs WHERE id = $1", [runId])).rows[0]?.on) await notifyRun(runId, "approved, waiting for your merge");
     // This Run is done: failing to start the next one is not its failure. Restart recovery starts Queued Runs again.
     await promote(Number(rows[0].project_id)).catch((e) => console.error(`Run ${runId}: could not start the next Queued Run:`, e));
   }

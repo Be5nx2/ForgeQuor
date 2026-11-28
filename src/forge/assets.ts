@@ -6,7 +6,7 @@ import { createAssetStore, VerdictError, verdictFeedback, type AssetStore } from
 import { parseReferences } from "./art-direction.js";
 import { AssetNotFoundError, InvalidInputError } from "./errors.js";
 import type { StepTypeModule } from "./engine.js";
-import type { GateKindModule } from "./gates.js";
+import type { GateKindModule, GateMaterial } from "./gates.js";
 import { runAgentStep } from "./step.js";
 import { loadBuiltInWorkflow } from "./workflow-definition.js";
 import type { Publication, RunInput, RunPlan, Workflow, WorkflowContext } from "./workflow.js";
@@ -498,6 +498,37 @@ export function createAssetGate(store: AssetStore): GateKindModule {
       const assets = await store.load(ctx.run.id);
       if (assets.length) await commitPaths(ctx.worktreePath, assets.map((a) => a.targetPath), commitMessage(assets));
     },
+    async material(gate, { worktreePath, artDirectionPath }): Promise<GateMaterial> {
+      const waiting = (await store.load(gate.runId)).filter((a) => a.status === "waiting");
+      const earlier = await store.rejectionFeedbacksOf(waiting.map((a) => a.id));
+      const images: string[] = [];
+      const sections = await Promise.all(
+        waiting.map(async (a) => {
+          const image = servableAssetFile(worktreePath, a.targetPath);
+          if (image) images.push(image);
+          const replaced = a.replace ? servableAssetFile(worktreePath, replacedCopyPath(a.id)) : null;
+          if (replaced) images.push(replaced);
+          const rejected = await store.earlierPassingImage(a.id, gate.iteration);
+          const lines = [
+            `### Asset ${a.id} "${a.name}"`,
+            `Request: ${a.kind}, ${describeSize(a)}${a.fill ? ", filling every pixel" : ""}. ${a.description}`,
+            `Image (look at it): ${image ?? `${a.targetPath} (no readable image)`}`,
+            a.replace ? `It replaces existing art: ${replaced ? `the current art is the image at ${replacedCopyPath(a.id)} (look at it too)` : "the existing art could not be read"}.` : null,
+            `Asset Checks: passed${a.warnings.length ? `, with ${a.warnings.length === 1 ? "a warning" : "warnings"}: ${a.warnings.join("; ")}` : "."}`,
+            earlier.get(a.id)?.length
+              ? `Rejected before, with this Feedback (oldest first):\n${earlier.get(a.id)!.map((f, i) => `  ${i + 1}. ${f}`).join("\n")}${rejected ? `\n  The version rejected last: ${rejected}` : ""}`
+              : null,
+          ];
+          return lines.filter(Boolean).join("\n");
+        }),
+      );
+      const artDirection = readArtDirection(worktreePath, artDirectionPath);
+      return {
+        text: `Art Direction (${artDirectionPath}):\n${artDirection ?? "(none)"}\n\nThe Assets waiting for your verdict, each with its request, its Checks and where to look at it:\n\n${sections.join("\n\n")}`,
+        images,
+        assetIds: waiting.map((a) => a.id),
+      };
+    },
     async decide(gate, { action, verdicts }) {
       if (action === "abandon") return { next: "abandon" };
       let given;
@@ -512,6 +543,8 @@ export function createAssetGate(store: AssetStore): GateKindModule {
         next: "continue",
         decision: rejected ? "reject" : "approve",
         nextIteration: rejected,
+        // What the Gate keeps of a rejection, as the Run detail reads it (the verdicts themselves are in the Asset tables).
+        feedback: rejected ? verdictFeedback(given.map((v) => ({ assetId: v.assetId, verdict: v.action, feedback: v.feedback ?? null })), await store.load(gate.runId)) ?? undefined : undefined,
         record: (client) => store.recordVerdicts(client, gate.id, given),
       };
     },

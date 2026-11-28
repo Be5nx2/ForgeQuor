@@ -14,6 +14,14 @@ export interface GateDecisionInput {
   target?: string;
 }
 
+/** What the Orchestrator reads at a Gate: text, and the images (absolute paths) it is given to look at. */
+export interface GateMaterial {
+  text: string;
+  images: string[];
+  /** The Assets the decision must give a verdict for (the Asset Gate). */
+  assetIds?: number[];
+}
+
 /** Where the Run goes once a Gate is decided. */
 export type GateOutcome =
   /** The Run is abandoned (its pull request closed, its branch kept). */
@@ -50,6 +58,11 @@ export interface GateKindModule {
   reason?: string | ((ctx: WorkflowContext) => Promise<string>);
   /** What a Gate Step of this kind shows the human beside its reason (the spec's Markdown), when there is something to show. */
   evidence?(ctx: WorkflowContext): Promise<string | undefined>;
+  /**
+   * What the Orchestrator reads at an open Gate of this kind besides its reason and evidence, when it has to see more than
+   * text (the Asset Gate: each Asset with its request and Checks, and the images to look at).
+   */
+  material?(gate: Gate, where: { worktreePath: string; artDirectionPath: string }): Promise<GateMaterial>;
   /**
    * Runs when a Gate Step of this kind finds its Gate approved, before the Step is done, and again if the Step is
    * replayed after a restart: it must be safe to repeat (the Asset Gate commits the approved Assets).

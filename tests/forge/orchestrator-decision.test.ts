@@ -113,3 +113,37 @@ describe("the Autopilot settings of a launch", () => {
     expect(delegates(on, "review")).toBe(false);
   });
 });
+
+describe("the Orchestrator's decision at an Asset Gate", () => {
+  const judging = ["judge"] as const;
+  const ids = [1, 2];
+  const answer = (verdicts: unknown, extra = "") => `{"action":"judge","verdicts":${JSON.stringify(verdicts)},"reasoning":"Looked at both."${extra}}`;
+
+  it("offers judging, and not abandoning, which the Gate itself still allows the human", () => {
+    expect(delegableActions({ actions: ["judge", "abandon"], redo: null })).toEqual(["judge"]);
+  });
+
+  it("reads a verdict for every pending Asset, with Feedback for each rejection", () => {
+    const given = parseDecision(answer([{ assetId: 1, action: "approve" }, { assetId: 2, action: "reject", feedback: " Too dark. " }]), judging, [], ids);
+    expect(given).toEqual({ action: "judge", verdicts: [{ assetId: 1, action: "approve" }, { assetId: 2, action: "reject", feedback: "Too dark." }], reasoning: "Looked at both." });
+  });
+
+  it.each([
+    ["a missing Asset", [{ assetId: 1, action: "approve" }], /Asset 2/],
+    ["an Asset twice", [{ assetId: 1, action: "approve" }, { assetId: 1, action: "approve" }, { assetId: 2, action: "approve" }], /more than one/],
+    ["an unknown Asset", [{ assetId: 1, action: "approve" }, { assetId: 2, action: "approve" }, { assetId: 9, action: "approve" }], /Asset 9/],
+    ["a rejection without Feedback", [{ assetId: 1, action: "approve" }, { assetId: 2, action: "reject" }], /feedback/],
+    ["a verdict that is neither", [{ assetId: 1, action: "approve" }, { assetId: 2, action: "maybe" }], /"approve" or "reject"/],
+  ])("refuses %s, saying what is wrong", (_what, verdicts, problem) => {
+    expect(parseDecision(answer(verdicts), judging, [], ids)).toEqual({ problem: expect.stringMatching(problem) });
+  });
+
+  it("refuses verdicts that are not a list, and a judgement with no reasoning", () => {
+    expect(parseDecision('{"action":"judge","verdicts":"all fine","reasoning":"Fine."}', judging, [], ids)).toEqual({ problem: expect.any(String) });
+    expect(parseDecision('{"action":"judge","verdicts":[{"assetId":1,"action":"approve"},{"assetId":2,"action":"approve"}]}', judging, [], ids)).toEqual({ problem: expect.stringMatching(/reasoning/) });
+  });
+
+  it("never accepts abandoning", () => {
+    expect(parseDecision('{"action":"abandon","reasoning":"Ugly."}', judging, [], ids)).toEqual({ problem: expect.stringMatching(/not yours to decide/) });
+  });
+});
