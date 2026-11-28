@@ -7,6 +7,8 @@ import EmptyState from "../components/EmptyState.vue";
 import ErrorState from "../components/ErrorState.vue";
 import LoadingState from "../components/LoadingState.vue";
 import { baseBranchToSend, gatesSentence, previewOf, quotaHint } from "../newRun";
+import { autopilotPayload, capsProblem, delegationOf, delegationSentence, KEEPABLE_KINDS, newAutopilotForm } from "../autopilot";
+import { gateLabel } from "../runsHome";
 
 const router = useRouter();
 const route = useRoute();
@@ -74,6 +76,9 @@ const newAsset = (): AssetDraft => ({
 const assets = ref<AssetDraft[]>([newAsset()]);
 const sizeOf = (a: AssetDraft) => (a.size === "custom" ? { width: a.width, height: a.height } : { width: Number(a.size.split("x")[0]), height: Number(a.size.split("x")[1]) });
 const error = ref("");
+/** Autopilot: off unless the human turns it on; the Orchestrator then answers the Gates they did not keep. */
+const autopilot = ref(newAutopilotForm());
+const autopilotCaps = computed(() => (autopilot.value.enabled ? capsProblem(autopilot.value) : null));
 
 /** The Team as it is now: the "Seats" section starts from it, and a Run overrides only what the human changes here. */
 const team = ref<Team | null>(null);
@@ -162,6 +167,7 @@ async function start() {
       trackerRef: form.value.trackerRef || undefined,
       seats: seatOverrides(),
       baseBranch: baseBranchToSend(form.value.baseBranch, branches.value.default),
+      autopilot: autopilotPayload(autopilot.value),
     });
     form.value = { ...form.value, task: "", title: "", trackerRef: "" };
     assets.value = [newAsset()];
@@ -183,6 +189,8 @@ const duoLabel = computed(() => `Duo · ${[runnerOf("reviewer-a"), runnerOf("rev
 /** What the Run will do with the Workflow, the review mode and the seats as they are in the form now. */
 const preview = computed(() => (chosen.value ? previewOf(chosen.value, form.value.review, runnerOf) : null));
 const hint = computed(() => quotaHint(quota.value));
+/** Which Gates the Orchestrator will answer, and which wait for the human, as the form is now. */
+const delegation = computed(() => (preview.value && autopilot.value.enabled ? delegationOf(preview.value.rows, autopilot.value) : []));
 const lockedSeats = computed(() => (team.value?.seats ?? []).filter(lockedBy).length);
 
 onMounted(loadProjects);
@@ -337,6 +345,27 @@ watch(
           </fieldset>
           <button type="button" class="btn add-asset" @click="assets.push(newAsset())">Add an Asset</button>
         </template>
+        <fieldset class="autopilot">
+          <legend>Autopilot</legend>
+          <label class="fill"><input v-model="autopilot.enabled" type="checkbox" aria-label="Autopilot" /> Let the Orchestrator answer this Run's Gates</label>
+          <p class="hint">The Orchestrator (a seat, set below) decides in your place and signs each decision. It never abandons a Run and never merges: the pull request waits for you.</p>
+          <template v-if="autopilot.enabled">
+            <div class="field">
+              <label for="nr-directives">Directives <span class="muted opt">(optional)</span></label>
+              <textarea id="nr-directives" v-model="autopilot.directives" placeholder="Your taste, your constraints, what is not negotiable, what to be asked about." />
+            </div>
+            <div class="field">
+              <span class="label">Gates you keep for yourself</span>
+              <label v-for="k in KEEPABLE_KINDS" :key="k" class="fill"><input v-model="autopilot.keepHuman" type="checkbox" :value="k" :aria-label="`Keep ${gateLabel(k)}`" /> {{ gateLabel(k) }}</label>
+            </div>
+            <details>
+              <summary>Advanced</summary>
+              <label>Rejections per Gate<input v-model.number="autopilot.maxRejections" type="number" min="1" step="1" aria-label="Rejections per Gate" /></label>
+              <label>Conversation turns<input v-model.number="autopilot.maxTurns" type="number" min="1" step="1" aria-label="Conversation turns" /></label>
+              <span v-if="autopilotCaps" class="error" role="alert">{{ autopilotCaps }}</span>
+            </details>
+          </template>
+        </fieldset>
         <details v-if="team" class="seats">
           <summary>Seats <span v-if="lockedSeats" class="muted">· {{ lockedSeats }} with a locked field</span></summary>
           <p class="hint">Each seat's Runner, model and effort for this Run only; the Team page keeps the defaults. Left as they are, the Run uses the Team's settings as they are when it starts.</p>
@@ -378,7 +407,7 @@ watch(
         <p v-if="error" class="error">{{ error }}</p>
         <div class="actions">
           <router-link class="btn btn-ghost" to="/runs">Cancel</router-link>
-          <button class="btn btn-primary" type="submit" :disabled="workflowsLoading || !launchable || seatsInvalid">Start Run</button>
+          <button class="btn btn-primary" type="submit" :disabled="workflowsLoading || !launchable || seatsInvalid || !!autopilotCaps">Start Run</button>
         </div>
       </form>
 
@@ -396,6 +425,17 @@ watch(
               </li>
             </ul>
             <p class="lede">{{ gatesSentence(preview) }} <template v-if="hint">{{ hint }}</template></p>
+            <template v-if="delegation.length">
+              <h2>Autopilot</h2>
+              <ul class="steps-preview">
+                <li v-for="d in delegation" :key="d.id" :class="{ human: d.answeredBy === 'you' }">
+                  <span>{{ d.label }}</span>
+                  <span v-if="d.answeredBy === 'orchestrator'" class="runner">Orchestrator</span>
+                  <span v-else class="muted">you<template v-if="d.why"> · {{ d.why }}</template></span>
+                </li>
+              </ul>
+              <p class="lede">{{ delegationSentence(delegation) }}</p>
+            </template>
           </template>
           <p v-else class="lede">Pick a Workflow to see its Steps.</p>
         </div>
@@ -449,6 +489,11 @@ fieldset.asset-request input[type="checkbox"] { flex: none; }
 fieldset.asset-request input[type="number"] { width: 5rem; }
 fieldset.asset-request .btn { align-self: flex-start; }
 .add-asset { align-self: flex-start; }
+.autopilot { border: 1px solid var(--border-strong); border-radius: var(--radius-md); padding: var(--sp-3) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); }
+.autopilot .fill { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); font-weight: 400; }
+.autopilot .fill input { width: auto; flex: none; }
+.autopilot legend { font-weight: 600; font-size: var(--fs-sm); padding: 0 var(--sp-2); }
+.autopilot details label { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); margin-top: var(--sp-2); }
 .seats { border: 1px solid var(--border-strong); border-radius: var(--radius-md); padding: var(--sp-3) var(--sp-4); }
 .seats summary { cursor: pointer; font-weight: 600; font-size: var(--fs-sm); }
 .seat { display: grid; grid-template-columns: 8rem 1fr 1fr 1fr; gap: var(--sp-2) var(--sp-3); align-items: end; padding: var(--sp-3) 0; border-top: 1px solid var(--border); font-size: var(--fs-sm); }

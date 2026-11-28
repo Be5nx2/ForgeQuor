@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { delegableActions, delegates, parseAutopilot, parseDecision } from "../../src/forge/orchestrator.js";
+import { delegates, parseAutopilot } from "../../src/forge/autopilot.js";
+import { delegableActions, parseDecision } from "../../src/forge/orchestrator.js";
 import { finalGate } from "../../src/forge/gates.js";
-import type { Gate } from "../../src/forge/types.js";
+import type { AutopilotSettings, Gate } from "../../src/forge/types.js";
 
 const offered = ["approve", "reject"] as const;
 
@@ -60,7 +61,7 @@ describe("the Autopilot settings of a launch", () => {
   });
 
   it("delegates a Gate only when the Run is on Autopilot, the kind is one Autopilot answers and the human did not keep it", () => {
-    const on = { directives: "", keepHuman: [], maxRejections: 3, maxTurns: 6 } as const;
+    const on: AutopilotSettings = { directives: "", keepHuman: [], maxRejections: 3, maxTurns: 6 };
     expect(delegates(on, "final")).toBe(true);
     expect(delegates({ ...on, keepHuman: ["final"] }, "final")).toBe(false);
     expect(delegates(null, "final")).toBe(false);

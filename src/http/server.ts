@@ -25,7 +25,7 @@ import {
   type Verdict,
   type RunState,
 } from "../forge/forge.js";
-import type { AutopilotInput } from "../forge/orchestrator.js";
+import type { AutopilotInput } from "../forge/autopilot.js";
 import type { ToolReport } from "../startup/preflight.js";
 
 /** Thin JSON translation of the Forge core interface. No logic here. */

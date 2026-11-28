@@ -5,6 +5,7 @@ import { getJson, postJson, type Project, type RunDetail, type RunNote } from ".
 import { chatOf } from "../conversation";
 import { liveEvents } from "../liveEvents";
 import { approveAllOf, draftsFor, gateSummary, isComplete, verdictsOf, waitingKey, type VerdictDraft, type VerdictDrafts } from "../assetGate";
+import { handBackText, signature } from "../autopilot";
 import { gateTitle, railOf, runnerLabel, resolveSelection, stepViewOf } from "../runDetail";
 import AssetGallery from "../components/AssetGallery.vue";
 import ConversationReply from "../components/ConversationReply.vue";
@@ -138,6 +139,7 @@ onUnmounted(() => stopFollowing?.());
           <span v-if="run.prUrl">Pull request <a :href="run.prUrl" target="_blank" rel="noopener">#{{ run.prNumber }}</a></span>
           <span>Iteration <b>{{ run.iteration }}</b></span>
           <span v-if="run.review">Review <b>{{ run.review }}</b></span>
+          <span v-if="run.autopilot">Autopilot <b>on</b></span>
           <span v-if="run.trackerRef">Tracker <b>{{ run.trackerRef }}</b></span>
           <span>Started <b>{{ new Date(run.createdAt).toLocaleString() }}</b></span>
         </div>
@@ -202,8 +204,11 @@ onUnmounted(() => stopFollowing?.());
           <details v-else-if="g.evidence" :open="g.kind !== 'review'"><summary>{{ g.kind === "review" ? "What each side said" : "Evidence" }}</summary><pre>{{ g.evidence }}</pre></details>
           <p v-if="g.decidedAt" class="muted">
             <StatusChip :status="gateStatus(g.decision ?? 'abandon')" /> {{ new Date(g.decidedAt).toLocaleString() }}
+            <span v-if="g.decidedBy === 'orchestrator'" class="badge autopilot-badge">{{ signature(g) }}</span>
           </p>
+          <p v-if="handBackText(g)" class="reco"><strong>{{ handBackText(g)!.headline }}</strong> <template v-if="handBackText(g)!.recommendation"><br /><span class="pre">{{ handBackText(g)!.recommendation }}</span></template></p>
           <pre v-if="g.feedback">{{ g.feedback }}</pre>
+          <p v-if="g.reasoning" class="muted"><em>Orchestrator's reasoning:</em> {{ g.reasoning }}</p>
           <div v-if="g === openSpec && g.actions.includes('reject')" class="field">
             <label for="spec-feedback">Feedback <span class="muted opt">(used only if you reject)</span></label>
             <textarea id="spec-feedback" v-model="specFeedback" class="feedback" placeholder="What should change?" />

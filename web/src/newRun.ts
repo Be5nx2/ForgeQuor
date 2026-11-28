@@ -14,6 +14,8 @@ export interface PreviewRow {
   human: boolean;
   /** Only runs when the Run was given Assets (the Step's `when`). */
   conditional: boolean;
+  /** The Gate kind a Gate or Conversation Step opens; null for the others. */
+  gate: GateKind | null;
 }
 
 export interface Preview {
@@ -50,19 +52,19 @@ export function previewOf(workflow: Pick<WorkflowOption, "steps" | "yaml">, revi
     const conditional = s.when !== null;
     switch (s.type) {
       case "gate":
-        return { id: s.id, label: kinds.has(s.id) ? gateLabel(kinds.get(s.id)!) : "Gate", runner: null, human: true, conditional };
+        return { id: s.id, label: kinds.has(s.id) ? gateLabel(kinds.get(s.id)!) : "Gate", runner: null, human: true, conditional, gate: kinds.get(s.id) ?? null };
       case "conversation":
-        return { id: s.id, label: title(s.agent ?? s.id), runner: s.agent ? runnerOf(s.agent) : null, human: true, conditional };
+        return { id: s.id, label: title(s.agent ?? s.id), runner: s.agent ? runnerOf(s.agent) : null, human: true, conditional, gate: "conversation" };
       case "artist":
-        return { id: s.id, label: "Artist", runner: runnerOf("artist"), human: false, conditional };
+        return { id: s.id, label: "Artist", runner: runnerOf("artist"), human: false, conditional, gate: null };
       case "review":
-        return { id: s.id, label: "Review", runner: review === "duo" ? "duo" : runnerOf("reviewer-a"), human: false, conditional };
+        return { id: s.id, label: "Review", runner: review === "duo" ? "duo" : runnerOf("reviewer-a"), human: false, conditional, gate: null };
       case "checks":
-        return { id: s.id, label: "Checks", runner: null, human: false, conditional };
+        return { id: s.id, label: "Checks", runner: null, human: false, conditional, gate: null };
       case "publish":
-        return { id: s.id, label: "Pull request", runner: null, human: false, conditional };
+        return { id: s.id, label: "Pull request", runner: null, human: false, conditional, gate: null };
       default:
-        return { id: s.id, label: title(s.agent ?? s.id), runner: s.agent ? runnerOf(s.agent) : null, human: false, conditional };
+        return { id: s.id, label: title(s.agent ?? s.id), runner: s.agent ? runnerOf(s.agent) : null, human: false, conditional, gate: null };
     }
   });
   const waiting = rows.filter((r) => r.human);

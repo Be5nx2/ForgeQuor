@@ -25,7 +25,8 @@ import { reviewStepType } from "./review.js";
 import { buildSeats, type RunnerName, type SeatSettings } from "./seats.js";
 import { createTeamStore, parseSeatOverrides, settingsOf, withOverrides, type Team, type TeamChange } from "./team.js";
 import { builtInExtensions } from "./builtin.js";
-import { createOrchestrator, delegates, parseAutopilot, type AutopilotInput } from "./orchestrator.js";
+import { delegates, parseAutopilot, type AutopilotInput } from "./autopilot.js";
+import { createOrchestrator } from "./orchestrator.js";
 import { AssetNotFoundError, DogfoodExportError, DogfoodNoteNotFoundError, DogfoodNoteTransitionError, GateError, InvalidAutopilotError, InvalidBaseBranchError, InvalidInputError, InvalidSeatError, RemovalInterruptedError, RunNotFoundError, RunStateError, SeatLockedError } from "./errors.js";
 import type { Extension, InputProducer } from "./extension.js";
 import { allows, escalationGate, finalGate, offered, refusal, reviewGate, type GateKindModule, type GateOutcome } from "./gates.js";
@@ -1386,11 +1387,12 @@ export function createForge(deps: ForgeDeps): Forge {
 
     async listOpenGates() {
       const { rows } = await pool.query(
-        `SELECT g.*, r.title AS run_title, p.name AS project_name, r.project_id
+        `SELECT g.*, r.title AS run_title, p.name AS project_name, r.project_id, r.autopilot
          FROM gates g JOIN runs r ON r.id = g.run_id JOIN projects p ON p.id = r.project_id
          WHERE g.decided_at IS NULL ORDER BY g.id`,
       );
-      return Promise.all(rows.map(async (r) => ({ ...(await withRedo(await gateOf(r))), runTitle: r.run_title, projectId: Number(r.project_id), projectName: r.project_name })));
+      // A Gate the Orchestrator is deciding is not waiting for the human; one it handed back is.
+      return Promise.all(rows.filter((r) => r.handed_back_reason || !delegates(r.autopilot, r.kind)).map(async (r) => ({ ...(await withRedo(await gateOf(r))), runTitle: r.run_title, projectId: Number(r.project_id), projectName: r.project_name })));
     },
 
     async listApprovedRuns() {

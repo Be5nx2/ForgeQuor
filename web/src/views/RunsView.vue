@@ -8,6 +8,7 @@ import LoadingState from "../components/LoadingState.vue";
 import StatusChip from "../components/StatusChip.vue";
 import { liveEvents } from "../liveEvents";
 import { baseBranchLabel, gateAction, gateLabel, isActive, keepsState, nowOf, startedLabel, statePills, waitingFor, type PillId } from "../runsHome";
+import { autopilotBadge } from "../autopilot";
 import { inProject, resolveProject, type Query } from "../projectScope";
 import { runStatus } from "../status";
 
@@ -147,6 +148,7 @@ watch(() => route.query.project, load);
                   <router-link :to="`/runs/${r.id}`">#{{ r.id }} {{ r.title }}</router-link>
                   <span v-if="r.archivedAt" class="badge">archived</span>
                   <span v-if="baseBranchLabel(r)" class="badge" title="Base branch: where this Run started and where its pull request goes">{{ baseBranchLabel(r) }}</span>
+                  <span v-if="autopilotBadge(r)" class="badge autopilot-badge" title="The Orchestrator answers this Run's Gates">{{ autopilotBadge(r) }}</span>
                   <span v-if="r.trackerRef" class="sub">{{ r.trackerRef }}</span>
                 </td>
                 <td>{{ r.workflow }}</td>
