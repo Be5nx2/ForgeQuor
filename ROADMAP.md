@@ -10,6 +10,10 @@ Nothing in progress.
 
 ## Next
 
+### Autopilot
+
+A Run launched on Autopilot has an Orchestrator (a Seat, Claude Opus by default, one session per Run) answer its Gates with traced Delegated Decisions, Directives given at launch, caps, Hand-backs and a Take over button; the final pull request is always merged by the human. Also a Base branch in New Run. Source: the human's wish to run complete Workflows unattended (grilled 2026-11-28). Spec: `docs/specs/autopilot.md`. ADR 0009. Items to cut with `/to-tickets`: `ap-01` Base branch, `ap-02` Orchestrator, flag, Take over, final Gate and Escalations (a complete autonomous `bugfix`), `ap-03` Conversation and Spec Gates, `ap-04` Asset Gate and Consolidator disagreement, `ap-05` remaining caps, Hand-backs and the BA scenario.
+
 ### Effort per Seat
 
 Each Seat gains an effort level next to its Runner and model, picked from the Runner's own levels (read from the CLIs at startup), set by environment, Team page or New Run, recorded on each Step attempt. Source: Dogfood Note #2. Spec: `docs/specs/seat-effort.md`.
@@ -73,6 +77,7 @@ Small fixes found by dogfooding (Dogfood Notes triaged with `/dogfood-triage`).
 ## Icebox
 
 - Child Runs: a feature Run splitting its spec into one Run per ticket (ADR 0001).
+- Parallel implementations (from the Autopilot grilling, 2026-11-28): several worktrees and branches inside one Run (for example three Developers each trying an implementation), merged into the Run's branch without the human's approval (the Orchestrator picks or merges), the final pull request still merged by the human. Needs write Steps in parallel (ADR 0007 allows only read-only ones), a merge Step and conflict handling; overlaps Competing Runs. To reconsider after Autopilot.
 - Verifier Agent (M5 candidate, decided in the M3 grilling): a Step that runs the real app and the opt-in smoke tests and checks each acceptance criterion before the final Gate (green unit tests missed m1-03's undecidable Gates). To think through later.
 - Conductor Agent (the sprint manager), after M3: reads the roadmap, computes the frontier, spots hidden dependencies and parallel-safe items, proposes the next Runs; advisory first, then driving Child Runs. Touches ADR 0001.
 - Runner fallback when a Quota is exhausted.
