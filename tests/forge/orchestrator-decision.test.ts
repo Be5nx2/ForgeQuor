@@ -32,11 +32,37 @@ describe("the Orchestrator's decision", () => {
 
   it("offers a final Gate's approving and rejecting, and not abandoning, which the Gate itself still allows the human", () => {
     expect(finalGate.actions).toContain("abandon");
-    expect(delegableActions(finalGate)).toEqual(["approve", "reject"]);
+    expect(delegableActions({ actions: finalGate.actions, redo: null })).toEqual(["approve", "reject"]);
   });
 
   it("has the final Gate validate a delegated rejection like a human's", async () => {
     await expect(finalGate.decide({} as Gate, { action: "reject" })).rejects.toThrow(/Feedback/);
+  });
+});
+
+describe("the Orchestrator's decision at an Escalation", () => {
+  const retryAndBack = ["retry", "go_back"] as const;
+  const steps = ["developer", "checks"];
+
+  it("offers retrying, and going back only when an earlier Step is done, never abandoning", () => {
+    expect(delegableActions({ actions: ["abandon"], redo: { goBack: [] } })).toEqual(["retry"]);
+    expect(delegableActions({ actions: ["abandon"], redo: { goBack: [{ stepId: "developer", type: "agent", detail: "developer" }] } })).toEqual(["retry", "go_back"]);
+  });
+
+  it("reads a retry with or without Feedback, and a go back with its Step and Feedback", () => {
+    expect(parseDecision('{"action":"retry","reasoning":"Transient."}', retryAndBack, steps)).toEqual({ action: "retry", reasoning: "Transient." });
+    expect(parseDecision('{"action":"retry","feedback":" Slower. ","reasoning":"Transient."}', retryAndBack, steps)).toEqual({ action: "retry", feedback: "Slower.", reasoning: "Transient." });
+    expect(parseDecision('{"action":"go_back","target":"developer","feedback":"Redo.","reasoning":"Wrong."}', retryAndBack, steps)).toEqual({ action: "go_back", target: "developer", feedback: "Redo.", reasoning: "Wrong." });
+  });
+
+  it.each([
+    ["a go back with no Step", '{"action":"go_back","feedback":"Redo.","reasoning":"Wrong."}'],
+    ["a go back to a Step it cannot go back to", '{"action":"go_back","target":"review","feedback":"Redo.","reasoning":"Wrong."}'],
+    ["a go back with no Feedback", '{"action":"go_back","target":"developer","reasoning":"Wrong."}'],
+    ["an approval, which an Escalation does not offer", '{"action":"approve","reasoning":"Fine."}'],
+    ["abandoning", '{"action":"abandon","reasoning":"Hopeless."}'],
+  ])("refuses %s", (_what, answer) => {
+    expect(parseDecision(answer, retryAndBack, steps)).toEqual({ problem: expect.any(String) });
   });
 });
 
@@ -65,6 +91,8 @@ describe("the Autopilot settings of a launch", () => {
     expect(delegates(on, "final")).toBe(true);
     expect(delegates({ ...on, keepHuman: ["final"] }, "final")).toBe(false);
     expect(delegates(null, "final")).toBe(false);
-    expect(delegates(on, "escalation")).toBe(false);
+    expect(delegates(on, "escalation")).toBe(true);
+    expect(delegates({ ...on, keepHuman: ["escalation"] }, "escalation")).toBe(false);
+    expect(delegates(on, "spec")).toBe(false);
   });
 });

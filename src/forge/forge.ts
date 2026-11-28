@@ -505,12 +505,15 @@ export function createForge(deps: ForgeDeps): Forge {
       const { agents, problems } = await seatsOfRun(runId);
       return { seat: agents.orchestrator ?? null, problem: problems.orchestrator };
     },
-    actionsOf: async (gateId) => {
+    offersOf: async (gateId) => {
       const { rows } = await pool.query("SELECT * FROM gates WHERE id = $1", [gateId]);
-      return rows[0] ? (await gateOf(rows[0])).actions : [];
+      if (!rows[0]) return { actions: [], redo: null };
+      const { actions, redo } = await withRedo(await gateOf(rows[0]));
+      return { actions, redo };
     },
     decide: (input, by) => decide(input, by),
-    handedBack: (runId, gate) => notifyRun(runId, `${gate.kind} Gate open (the Orchestrator handed it back)`),
+    handedBack: (runId, gate, reason) => notifyRun(runId, gate.kind === "escalation" ? `Escalation handed back by the Orchestrator (${reason.replace(/_/g, " ")})` : `${gate.kind} Gate open (the Orchestrator handed it back)`),
+    pause: (runId, resetsAt) => pause(runId, resetsAt, "waiting"),
   });
   /** The tail of the git setup queue of each repository, by path. */
   const repoQueues = new Map<string, Promise<unknown>>();
@@ -788,7 +791,7 @@ export function createForge(deps: ForgeDeps): Forge {
    * An Escalation's retry or go back: the Steps it puts back to waiting start again with a fresh attempt budget, in the
    * same Iteration and worktree (files are not reverted). The Feedback is kept on the Gate, where the Agents read it.
    */
-  async function redoEscalation(gate: Gate, outcome: Extract<GateOutcome, { next: "redo" }>): Promise<RunDetail> {
+  async function redoEscalation(gate: Gate, outcome: Extract<GateOutcome, { next: "redo" }>, who: Decider): Promise<RunDetail> {
     const open = await withRedo(gate);
     let steps: string[] | null = null;
     if (outcome.goBackTo) {
@@ -807,10 +810,12 @@ export function createForge(deps: ForgeDeps): Forge {
       // As in `decideAndContinue`: the Run row first, guarded on the Run still waiting and the Gate undecided.
       const moved = await client.query(`UPDATE runs SET state = 'running', updated_at = now() WHERE id = $1 AND state = 'waiting' RETURNING ${RUN_COLUMNS}`, [gate.runId]);
       const decided = moved.rowCount
-        ? await client.query("UPDATE gates SET decided_at = now(), decision = $2, feedback = $3 WHERE id = $1 AND decided_at IS NULL RETURNING run_id", [
+        ? await client.query("UPDATE gates SET decided_at = now(), decision = $2, feedback = $3, decided_by = $4, reasoning = $5 WHERE id = $1 AND decided_at IS NULL RETURNING run_id", [
             gate.id,
             outcome.decision,
             outcome.feedback ?? null,
+            who.by,
+            who.reasoning ?? null,
           ])
         : null;
       if (!decided?.rowCount) {
@@ -859,11 +864,12 @@ export function createForge(deps: ForgeDeps): Forge {
   }
 
   /** The Runner's Quota ran out: the Run waits for the reset, keeping its slot. */
-  async function pause(runId: number, resetsAt: Date | null) {
+  async function pause(runId: number, resetsAt: Date | null, from: "running" | "waiting" = "running") {
     const resumeAt = resetsAt ?? new Date(now().getTime() + QUOTA_RETRY_MS);
-    const paused = await pool.query("UPDATE runs SET state = 'paused', resume_at = $2, updated_at = now() WHERE id = $1 AND state = 'running'", [
+    const paused = await pool.query("UPDATE runs SET state = 'paused', resume_at = $2, updated_at = now() WHERE id = $1 AND state = $3", [
       runId,
       resumeAt,
+      from,
     ]);
     changed(runId);
     if (paused.rowCount) {
@@ -1067,7 +1073,7 @@ export function createForge(deps: ForgeDeps): Forge {
     if (!allows(kind, action, gate.actions)) throw new GateError(refusal(kind, action, gate.actions));
     // The kind validates the decision and says where the Run goes; the core carries it out.
     const outcome = await kind.decide(gate, { action, feedback, verdicts, target, message });
-    if (outcome.next === "redo") return redoEscalation(gate, outcome);
+    if (outcome.next === "redo") return redoEscalation(gate, outcome, who);
     if (outcome.next === "continue") return decideAndContinue(gate, outcome, who);
     if (outcome.next === "abandon") {
       try {
@@ -1431,6 +1437,19 @@ export function createForge(deps: ForgeDeps): Forge {
     },
 
     async resumePausedRuns() {
+      // A Run paused while the Orchestrator was deciding a Gate waits at that Gate again: its decision is asked again.
+      const { rows: deciding } = await pool.query(
+        `UPDATE runs SET state = 'waiting', resume_at = NULL, updated_at = now()
+         WHERE state = 'paused' AND resume_at <= $1 AND autopilot IS NOT NULL
+           AND EXISTS (SELECT 1 FROM gates g WHERE g.run_id = runs.id AND g.decided_at IS NULL AND g.handed_back_reason IS NULL)
+         RETURNING id`,
+        [now()],
+      );
+      for (const r of deciding) {
+        changed(Number(r.id));
+        const { rows: gates } = await pool.query("SELECT id FROM gates WHERE run_id = $1 AND decided_at IS NULL AND handed_back_reason IS NULL ORDER BY id", [r.id]);
+        for (const g of gates) delegateGate(Number(g.id));
+      }
       const { rows } = await pool.query(
         `UPDATE runs SET state = 'running', resume_at = NULL, updated_at = now()
          WHERE state = 'paused' AND resume_at <= $1 RETURNING ${RUN_COLUMNS}`,

@@ -4,7 +4,7 @@ import type { AutopilotSettings, GateKind } from "./types.js";
 // What a Run's Autopilot settings are and mean, with no Node dependency: the New Run form uses it too.
 
 /** The Gate kinds an Orchestrator answers so far. The others wait for the human whatever the Run's settings say. */
-export const DELEGATED_KINDS: readonly GateKind[] = ["final"];
+export const DELEGATED_KINDS: readonly GateKind[] = ["final", "escalation"];
 
 export const DEFAULT_MAX_REJECTIONS = 3;
 export const DEFAULT_MAX_TURNS = 6;
