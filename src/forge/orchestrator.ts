@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type pg from "pg";
 import { describeDuration } from "../duration.js";
 import type { StepResult } from "../runner/runner.js";
@@ -6,6 +8,8 @@ import { GateError } from "./errors.js";
 import { readReviewBrief, snapshotWorktree, changesBetween } from "./workspace.js";
 import { sweepForbiddenChanges } from "./deliverables.js";
 import { createRunRecords } from "./run-records.js";
+import { createConversationRecords } from "./conversation-records.js";
+import { GRILLING_TRANSCRIPT } from "./feature.js";
 import type { AgentSeat } from "./workflow.js";
 import type { AutopilotSettings, Gate, GateAction, HandBackReason, RunUpdate } from "./types.js";
 
@@ -15,6 +19,8 @@ export const ORCHESTRATOR_STEP = "orchestrator";
 /** What the Orchestrator decided: the Gate's own choices, or giving the Gate back. */
 export type Decision =
   | { action: "approve" | "reject"; feedback?: string; reasoning: string }
+  | { action: "answer"; message: string; reasoning: string }
+  | { action: "confirm"; reasoning: string }
   | { action: "retry"; feedback?: string; reasoning: string }
   | { action: "go_back"; target: string; feedback: string; reasoning: string }
   | { action: "hand_back"; reason: Extract<HandBackReason, "no_recommendation" | "abandon_suggested">; recommendation: string };
@@ -24,10 +30,13 @@ export type Decision =
  * offers retrying the Step that failed, and going back when an earlier Step is done.
  */
 export function delegableActions(gate: Pick<Gate, "actions" | "redo">): GateAction[] {
-  const own = gate.actions.filter((a) => a === "approve" || a === "reject");
+  const own = gate.actions.filter((a) => a === "approve" || a === "reject" || a === "answer" || a === "confirm");
   if (!gate.redo) return own;
   return [...own, "retry", ...(gate.redo.goBack.length ? (["go_back"] as const) : [])];
 }
+
+/** Whether a decision sends work back (a rejection, or an Escalation's retry or go-back): what the rejection cap counts. */
+const redirects = (d: Decision): d is Extract<Decision, { action: "reject" | "retry" | "go_back" }> => d.action === "reject" || d.action === "retry" || d.action === "go_back";
 
 const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : null);
 
@@ -51,7 +60,7 @@ export function parseDecision(answer: string, offered: readonly GateAction[], go
     if (!recommendation) return { problem: `A hand_back needs a "recommendation": what you would do and why, for the human.` };
     return { action: "hand_back", reason, recommendation };
   }
-  const acts = ["approve", "reject", "retry", "go_back"] as const;
+  const acts = ["approve", "reject", "retry", "go_back", "answer", "confirm"] as const;
   if (!acts.includes(given.action as never)) return { problem: `"action" is one of: ${choices}.` };
   const action = given.action as (typeof acts)[number];
   if (!offered.includes(action)) return { problem: `This Gate does not offer "${action}". "action" is one of: ${choices}.` };
@@ -66,6 +75,12 @@ export function parseDecision(answer: string, offered: readonly GateAction[], go
     return { action: "go_back", target, feedback: why, reasoning };
   }
   if (action === "approve") return { action: "approve", reasoning };
+  if (action === "confirm") return { action: "confirm", reasoning };
+  if (action === "answer") {
+    const message = text(given.message);
+    if (!message) return { problem: `An answer needs a "message": what you tell the Griller, as the human would, answering each question by its number.` };
+    return { action: "answer", message, reasoning };
+  }
   const feedback = text(given.feedback);
   if (!feedback) return { problem: `A reject needs a "feedback" saying what to change.` };
   return { action: "reject", feedback, reasoning };
@@ -80,15 +95,28 @@ You are read-only: you change nothing in the worktree. You never abandon a Run a
 You answer with ONE JSON object and nothing else.`;
 
 /** What the Orchestrator is told it answers with, for the Gate's choices. */
-function answerFormat(offered: readonly GateAction[]): string {
+function answerFormat(offered: readonly GateAction[], kind: string): string {
   const lines: string[] = [];
+  if (offered.includes("answer")) lines.push(`{"action": "answer", "message": "your answer to the round, as the human would write it, by question number", "reasoning": "why"}`);
+  if (offered.includes("confirm")) lines.push(`{"action": "confirm", "reasoning": "why the summary is right"}`);
   if (offered.includes("approve")) lines.push(`{"action": "approve", "reasoning": "why, in a few sentences"}`);
   if (offered.includes("retry")) lines.push(`{"action": "retry", "feedback": "optional: what to do differently this time", "reasoning": "why"}`);
   if (offered.includes("go_back")) lines.push(`{"action": "go_back", "target": "the id of an earlier done Step", "feedback": "what to change", "reasoning": "why"}`);
-  if (offered.includes("reject")) lines.push(`{"action": "reject", "feedback": "what the Developer must change", "reasoning": "why"}`);
+  if (offered.includes("reject")) lines.push(`{"action": "reject", "feedback": "what the ${kind === "spec" ? "Spec Writer" : "Developer"} must change", "reasoning": "why"}`);
   lines.push(`{"action": "hand_back", "reason": "no_recommendation" | "abandon_suggested", "recommendation": "what you would do, and why"}`);
   return lines.join("\n");
 }
+
+/** Where a delegated conversation stands against its cap of rounds. */
+interface ConversationState {
+  answered: number;
+  cap: number;
+  /** The next answer is the last: the Griller is told to conclude. */
+  concluding: boolean;
+}
+
+/** What the Griller is told once the cap of delegated rounds is reached. */
+const CONCLUDE = "That is as many rounds as we will have. Stop asking: conclude with your best summary now, propose it, and make your own choice where something is still open.";
 
 /** One earlier decision of the Orchestrator, as a new session is told about it. */
 interface Earlier {
@@ -109,7 +137,7 @@ export interface OrchestratorDeps {
   /** What the Gate offers: its kind's actions for this Gate and, for an Escalation, the Steps it can go back to. */
   offersOf(gateId: number): Promise<Pick<Gate, "actions" | "redo">>;
   /** Carries out a decision exactly as a human's, through the Gate. Throws a GateError when the Gate is already decided. */
-  decide(input: { gateId: number; action: GateAction; feedback?: string; target?: string }, by: { by: "orchestrator"; reasoning: string }): Promise<unknown>;
+  decide(input: { gateId: number; action: GateAction; feedback?: string; target?: string; message?: string }, by: { by: "orchestrator"; reasoning: string }): Promise<unknown>;
   /** Tells the human a Gate is theirs after all. */
   handedBack(runId: number, gate: Gate, reason: HandBackReason): Promise<void>;
   /** Pauses the Run, waiting at this Gate, until its Quota is back (`resetsAt`, when the Runner said): the decision is asked again then. */
@@ -134,7 +162,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   async function load(gateId: number) {
     const { rows } = await pool.query(
       `SELECT g.id AS gate_id, g.run_id, g.iteration, g.step, g.kind, g.reason, g.evidence, g.decided_at, g.handed_back_reason,
-              r.state, r.autopilot, r.orchestrator_session, r.worktree_path, r.title, r.task, p.default_branch
+              r.state, r.autopilot, r.orchestrator_session, r.worktree_path, r.title, r.task, r.base_branch, p.default_branch
        FROM gates g JOIN runs r ON r.id = g.run_id JOIN projects p ON p.id = r.project_id WHERE g.id = $1`,
       [gateId],
     );
@@ -154,26 +182,53 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     return (await earlierDecisions(runId)).filter((e) => (e.decision === "reject" || e.decision === "retry" || e.decision === "go_back") && e.step === step);
   }
 
-  /** The Gate's evidence and the Run's material, as the Orchestrator reads them. */
-  async function briefing(row: Record<string, any>, offered: readonly GateAction[], rejections: number, goBack: readonly string[]): Promise<string> {
-    const autopilot = row.autopilot as AutopilotSettings;
+  /** How many rounds of a conversation Step the Orchestrator answered so far in this Run. */
+  async function delegatedTurns(runId: number, step: string | null): Promise<number> {
+    return (await earlierDecisions(runId)).filter((e) => e.decision === "answer" && e.step === step).length;
+  }
+
+  /** What the Orchestrator reads at a Gate of this kind besides the Gate's own evidence. */
+  async function material(row: Record<string, any>, turns: ConversationState | null): Promise<Array<string | null>> {
     const runId = Number(row.run_id);
+    if (row.kind === "conversation") {
+      const said = row.worktree_path && existsSync(join(row.worktree_path, GRILLING_TRANSCRIPT)) ? readFileSync(join(row.worktree_path, GRILLING_TRANSCRIPT), "utf8").trim() : null;
+      return [
+        said ? `The conversation so far (also in \`${GRILLING_TRANSCRIPT}\`):\n${said.slice(-20000)}` : "The conversation has only begun.",
+        `You answer for the human: for each question, take the Griller's recommended answer when it is logical, and the Directives when they speak to it. Give the Gate back (no_recommendation) ONLY for a question that is complex and has no logical recommendation, never to be safe. When the Griller proposes a summary and no open question remains, confirm it.`,
+        turns ? `Rounds you already answered: ${turns.answered} of ${turns.cap} allowed.${turns.concluding ? " This is the last one: Forgequor adds to your message that the Griller must conclude with its best summary. After it, you confirm that summary or give the Gate back." : ""}` : null,
+      ];
+    }
+    if (row.kind === "spec") {
+      const confirmed = await createConversationRecords(pool, runId).confirmedSummary();
+      return [
+        confirmed ? `The summary of the grilling the human (or you) confirmed, which the spec must carry out:\n${confirmed}` : null,
+        `Approve the spec when it carries out the confirmed summary, holds the Directives and is complete enough for the Architect and the Developer to build from. Otherwise reject it with the Feedback the Spec Writer needs to redo it.`,
+      ];
+    }
     const { rows: checks } = await pool.query("SELECT command, exit_status, output FROM check_results WHERE run_id = $1 AND iteration = $2 ORDER BY id", [runId, row.iteration]);
     const review = await createRunRecords(pool, runId, row.iteration).finalReview();
     const brief = row.worktree_path ? readReviewBrief(row.worktree_path) : null;
-    const parts: Array<string | null> = [
-      `Directives from the human:\n${autopilot.directives || "(none)"}`,
-      `The Run: "${row.title}"\n\nTask:\n${row.task}`,
-      `A ${row.kind} Gate is open. ${row.reason}${row.evidence ? `\n\nEvidence:\n${row.evidence}` : ""}`,
+    return [
       brief ? `Review Brief the Developer wrote:\n${brief.trim()}` : "The Developer wrote no Review Brief.",
       checks.length
         ? `Checks of this Iteration:\n${checks.map((c) => `- ${c.command}: ${c.exit_status === 0 ? "passed" : `FAILED (exit ${c.exit_status ?? "killed"})\n${String(c.output).slice(-1500)}`}`).join("\n")}`
         : "The Project has no Checks.",
       review ? `The Review the Run acted on (${review.verdict}):\n${review.body}` : "The Run was not reviewed.",
-      `Where the Run's material lives: your working directory is the Run's worktree, on the Run's branch. The change is \`git diff origin/${row.default_branch}...HEAD\`. The Agents' notes (spec, transcripts, Reviews) are in \`.forgequor/\`. You may read anything; you may change nothing outside \`.forgequor/\`.`,
-      `${row.kind === "escalation" ? "Retries and go-backs" : "Rejections"} you already made at this Step: ${rejections} of ${autopilot.maxRejections} allowed; one more past that cap goes to the human.`,
+    ];
+  }
+
+  /** The Gate's evidence and the Run's material, as the Orchestrator reads them. */
+  async function briefing(row: Record<string, any>, offered: readonly GateAction[], rejections: number, goBack: readonly string[], turns: ConversationState | null): Promise<string> {
+    const autopilot = row.autopilot as AutopilotSettings;
+    const parts: Array<string | null> = [
+      `Directives from the human:\n${autopilot.directives || "(none)"}`,
+      `The Run: "${row.title}"\n\nTask:\n${row.task}`,
+      `A ${row.kind} Gate is open. ${row.reason}${row.evidence ? `\n\nEvidence:\n${row.evidence}` : ""}`,
+      ...(await material(row, turns)),
+      `Where the Run's material lives: your working directory is the Run's worktree, on the Run's branch. The change is \`git diff origin/${row.base_branch ?? row.default_branch}...HEAD\`. The Agents' notes (spec, transcripts, Reviews) are in \`.forgequor/\`. You may read anything; you may change nothing outside \`.forgequor/\`.`,
+      row.kind === "conversation" ? null : `${row.kind === "escalation" ? "Retries and go-backs" : "Rejections"} you already made at this Step: ${rejections} of ${autopilot.maxRejections} allowed; one more past that cap goes to the human.`,
       goBack.length ? `The done Steps you can go back to: ${goBack.join(", ")}.` : null,
-      `Your choices:\n${answerFormat(offered)}`,
+      `Your choices:\n${answerFormat(offered, row.kind)}`,
     ];
     return parts.filter(Boolean).join("\n\n");
   }
@@ -260,10 +315,20 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       if (!seat) return await handBack(row, "failed", `The Orchestrator has no usable Runner: ${problem ?? "its seat has none"}.`);
       // The actions the Gate offers to anyone, never abandon.
       const offers = await deps.offersOf(gateId);
-      const offered = delegableActions(offers);
+      let offered = delegableActions(offers);
+      // A conversation is capped in rounds: past the cap the Griller concludes, and the Orchestrator confirms its summary or gives it back.
+      let turns: ConversationState | null = null;
+      if (row.kind === "conversation") {
+        const answered = await delegatedTurns(runId, row.step);
+        const cap = autopilot!.maxTurns;
+        const summary = offered.includes("confirm");
+        if (answered >= cap && summary) offered = offered.filter((a) => a !== "answer");
+        else if (answered > cap) return await handBack(row, "cap_reached", `The Griller kept asking after ${answered} delegated answers, the last telling it to conclude with its best summary.`);
+        turns = { answered, cap, concluding: answered >= cap && !summary };
+      }
       const goBackTo = offers.redo?.goBack.map((s) => s.stepId) ?? [];
       const earlierRedirections = await redirectionsAt(runId, row.step);
-      const briefed = await briefing(row, offered, earlierRedirections.length, goBackTo);
+      const briefed = await briefing(row, offered, earlierRedirections.length, goBackTo, turns);
       let prompt = briefed;
       const before = await snapshotWorktree(row.worktree_path);
       let decision: Decision | undefined;
@@ -288,14 +353,20 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       }
       if (!decision) return await handBack(row, "invalid_decision", `The Orchestrator's answer was invalid twice: ${lastProblem}`);
       if (decision.action === "hand_back") return await handBack(row, decision.reason, decision.recommendation);
-      if (decision.action !== "approve" && earlierRedirections.length >= autopilot!.maxRejections) {
+      if (redirects(decision) && earlierRedirections.length >= autopilot!.maxRejections) {
         const history = [...earlierRedirections.map((e, i) => `${i + 1}. ${e.decision}${e.feedback ? `: ${e.feedback}` : ""}`), `${earlierRedirections.length + 1}. (now) ${decision.action}${decision.feedback ? `: ${decision.feedback}` : ""}`].join("\n");
         const what = row.kind === "escalation" ? "retry or go back" : "reject";
         return await handBack(row, "cap_reached", `The Orchestrator would ${what} again, after ${earlierRedirections.length} delegated decision${earlierRedirections.length === 1 ? "" : "s"} at this Step:\n${history}`);
       }
       try {
         await deps.decide(
-          { gateId, action: decision.action, feedback: decision.action === "approve" ? undefined : decision.feedback, target: decision.action === "go_back" ? decision.target : undefined },
+          {
+            gateId,
+            action: decision.action,
+            feedback: redirects(decision) ? decision.feedback : undefined,
+            target: decision.action === "go_back" ? decision.target : undefined,
+            message: decision.action === "answer" ? (turns?.concluding ? `${decision.message}\n\n${CONCLUDE}` : decision.message) : undefined,
+          },
           { by: "orchestrator", reasoning: decision.reasoning },
         );
       } catch (e: any) {

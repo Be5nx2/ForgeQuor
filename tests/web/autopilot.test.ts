@@ -44,8 +44,8 @@ describe("the Autopilot part of New Run", () => {
     expect(delegationOf(rows(bugfix), form)).toEqual([{ id: "final", label: "Final Gate", answeredBy: "orchestrator", why: null }]);
     expect(delegationSentence(delegationOf(rows(bugfix), form))).toBe("The Orchestrator will answer 1 Gate.");
     expect(delegationOf(rows(feature), form).map((r) => [r.label, r.answeredBy, r.why])).toEqual([
-      ["Conversation Gate", "you", "not delegated yet"],
-      ["Spec Gate", "you", "not delegated yet"],
+      ["Conversation Gate", "orchestrator", null],
+      ["Spec Gate", "orchestrator", null],
       ["Final Gate", "orchestrator", null],
     ]);
   });

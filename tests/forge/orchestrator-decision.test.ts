@@ -25,6 +25,19 @@ describe("the Orchestrator's decision", () => {
     expect(parseDecision(answer, offered)).toEqual({ problem: expect.any(String) });
   });
 
+  it("reads an answer to the Griller and a confirmation, and wants the message of an answer", () => {
+    const chat = ["answer", "confirm"] as const;
+    expect(parseDecision('{"action":"answer","message":" 1. Yes. ","reasoning":"Recommended."}', chat)).toEqual({ action: "answer", message: "1. Yes.", reasoning: "Recommended." });
+    expect(parseDecision('{"action":"confirm","reasoning":"It is complete."}', chat)).toEqual({ action: "confirm", reasoning: "It is complete." });
+    expect(parseDecision('{"action":"answer","reasoning":"Recommended."}', chat)).toEqual({ problem: expect.stringMatching(/message/) });
+    expect(parseDecision('{"action":"confirm","reasoning":"Done."}', ["answer"])).toEqual({ problem: expect.stringMatching(/does not offer/) });
+  });
+
+  it("offers a Conversation Gate's answering and confirming, and a spec Gate's approving and rejecting, never abandoning", () => {
+    expect(delegableActions({ actions: ["answer", "confirm", "abandon"], redo: null })).toEqual(["answer", "confirm"]);
+    expect(delegableActions({ actions: ["approve", "reject", "abandon"], redo: null })).toEqual(["approve", "reject"]);
+  });
+
   it("never accepts abandoning, and only what the Gate offers", () => {
     expect(parseDecision('{"action":"abandon","reasoning":"Hopeless."}', offered)).toEqual({ problem: expect.stringMatching(/not yours to decide/) });
     expect(parseDecision('{"action":"reject","feedback":"x","reasoning":"y"}', ["approve"])).toEqual({ problem: expect.stringMatching(/does not offer/) });
@@ -93,6 +106,10 @@ describe("the Autopilot settings of a launch", () => {
     expect(delegates(null, "final")).toBe(false);
     expect(delegates(on, "escalation")).toBe(true);
     expect(delegates({ ...on, keepHuman: ["escalation"] }, "escalation")).toBe(false);
-    expect(delegates(on, "spec")).toBe(false);
+    expect(delegates(on, "conversation")).toBe(true);
+    expect(delegates(on, "spec")).toBe(true);
+    expect(delegates({ ...on, keepHuman: ["spec"] }, "spec")).toBe(false);
+    expect(delegates(on, "asset")).toBe(false);
+    expect(delegates(on, "review")).toBe(false);
   });
 });
