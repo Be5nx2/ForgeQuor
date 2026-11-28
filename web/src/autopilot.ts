@@ -71,6 +71,17 @@ export function delegationSentence(rows: DelegationRow[]): string {
 /** The badge of the Runs list: only a Run on Autopilot has one. */
 export const autopilotBadge = (run: Pick<Run, "autopilot">): string | null => (run.autopilot ? "Autopilot" : null);
 
+const OVER = ["merged", "closed", "abandoned"];
+
+/** Whether the Run detail offers Take over: only while the Run is on Autopilot and not over. */
+export const canTakeOver = (run: Pick<Run, "autopilot" | "state">): boolean => !!run.autopilot && !OVER.includes(run.state);
+
+/** What the Run detail says of Autopilot beside the Run's other facts; null for a Run that never had it. */
+export function autopilotMeta(run: { autopilot: AutopilotSettings | null; takenOverAt: Date | string | null }): string | null {
+  if (run.autopilot) return "on";
+  return run.takenOverAt ? `ended, taken over ${new Date(run.takenOverAt).toLocaleString()}` : null;
+}
+
 /** Who signed a decided Gate, as the history shows it. */
 export const signature = (gate: Pick<Gate, "decidedBy">): string => (gate.decidedBy === "orchestrator" ? "Orchestrator" : "You");
 

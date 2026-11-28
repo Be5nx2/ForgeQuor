@@ -5,7 +5,7 @@ import { getJson, postJson, type Project, type RunDetail, type RunNote } from ".
 import { chatOf } from "../conversation";
 import { liveEvents } from "../liveEvents";
 import { approveAllOf, draftsFor, gateSummary, isComplete, verdictsOf, waitingKey, type VerdictDraft, type VerdictDrafts } from "../assetGate";
-import { handBackText, signature } from "../autopilot";
+import { autopilotMeta, canTakeOver, handBackText, signature } from "../autopilot";
 import { gateTitle, railOf, runnerLabel, resolveSelection, stepViewOf } from "../runDetail";
 import AssetGallery from "../components/AssetGallery.vue";
 import ConversationReply from "../components/ConversationReply.vue";
@@ -45,6 +45,20 @@ async function openNote(path: string) {
     note.value = await getJson(`/api/runs/${props.id}/notes?path=${encodeURIComponent(path)}`);
   } catch (e: any) {
     error.value = e.message;
+  }
+}
+
+const takingOver = ref(false);
+async function takeOver() {
+  if (!window.confirm("Take this Run over? The Orchestrator stops deciding its Gates for good; the open Gate waits for you.")) return;
+  takingOver.value = true;
+  error.value = "";
+  try {
+    run.value = await postJson(`/api/runs/${props.id}/take-over`, {});
+  } catch (e: any) {
+    error.value = e.message;
+  } finally {
+    takingOver.value = false;
   }
 }
 
@@ -139,13 +153,14 @@ onUnmounted(() => stopFollowing?.());
           <span v-if="run.prUrl">Pull request <a :href="run.prUrl" target="_blank" rel="noopener">#{{ run.prNumber }}</a></span>
           <span>Iteration <b>{{ run.iteration }}</b></span>
           <span v-if="run.review">Review <b>{{ run.review }}</b></span>
-          <span v-if="run.autopilot">Autopilot <b>on</b></span>
+          <span v-if="autopilotMeta(run)">Autopilot <b>{{ autopilotMeta(run) }}</b></span>
           <span v-if="run.trackerRef">Tracker <b>{{ run.trackerRef }}</b></span>
           <span>Started <b>{{ new Date(run.createdAt).toLocaleString() }}</b></span>
         </div>
       </div>
       <div class="head-side">
         <StatusChip :status="runStatus(run.state)" />
+        <button v-if="canTakeOver(run)" type="button" class="btn" :disabled="takingOver" @click="takeOver">Take over</button>
         <button v-if="!OVER.includes(run.state) && !openGates.some((g) => g.actions.includes('abandon'))" type="button" class="btn btn-danger" :disabled="abandoning" @click="abandon">Abandon Run</button>
       </div>
     </div>

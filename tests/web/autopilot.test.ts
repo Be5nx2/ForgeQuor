@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autopilotBadge, autopilotPayload, capsProblem, delegationOf, delegationSentence, handBackText, newAutopilotForm, signature } from "../../web/src/autopilot.js";
+import { autopilotBadge, autopilotMeta, canTakeOver, autopilotPayload, capsProblem, delegationOf, delegationSentence, handBackText, newAutopilotForm, signature } from "../../web/src/autopilot.js";
 import { previewOf } from "../../web/src/newRun.js";
 import type { WorkflowOption } from "../../src/forge/types.js";
 
@@ -66,6 +66,22 @@ describe("what a Run shows of Autopilot", () => {
   it("badges only a Run on Autopilot", () => {
     expect(autopilotBadge({ autopilot: { directives: "", keepHuman: [], maxRejections: 3, maxTurns: 6 } })).toBe("Autopilot");
     expect(autopilotBadge({ autopilot: null })).toBeNull();
+  });
+
+  it("offers Take over only on a Run on Autopilot that is not over", () => {
+    const on = { directives: "", keepHuman: [], maxRejections: 3, maxTurns: 6 };
+    expect(canTakeOver({ autopilot: on, state: "waiting" })).toBe(true);
+    expect(canTakeOver({ autopilot: on, state: "running" })).toBe(true);
+    expect(canTakeOver({ autopilot: on, state: "abandoned" })).toBe(false);
+    expect(canTakeOver({ autopilot: on, state: "merged" })).toBe(false);
+    expect(canTakeOver({ autopilot: null, state: "waiting" })).toBe(false);
+  });
+
+  it("says whether Autopilot is on, ended by a Take over, or was never there", () => {
+    const on = { directives: "", keepHuman: [], maxRejections: 3, maxTurns: 6 };
+    expect(autopilotMeta({ autopilot: on, takenOverAt: null })).toBe("on");
+    expect(autopilotMeta({ autopilot: null, takenOverAt: null })).toBeNull();
+    expect(autopilotMeta({ autopilot: null, takenOverAt: new Date("2026-11-28T10:00:00Z") })).toMatch(/^ended, taken over /);
   });
 
   it("signs a decision with who made it", () => {
