@@ -2,6 +2,7 @@ import type pg from "pg";
 import { describeDuration } from "../duration.js";
 import type { StepResult } from "../runner/runner.js";
 import { delegates } from "./autopilot.js";
+import { GateError } from "./errors.js";
 import { readReviewBrief, snapshotWorktree, changesBetween } from "./workspace.js";
 import { sweepForbiddenChanges } from "./deliverables.js";
 import { createRunRecords } from "./run-records.js";
@@ -235,7 +236,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       // The actions the Gate offers to anyone, never abandon.
       const offered = delegableActions({ actions: await deps.actionsOf(gateId) });
       const earlierRejections = await rejectionsAt(runId, row.step);
-      let prompt = await briefing(row, offered, earlierRejections.length);
+      const briefed = await briefing(row, offered, earlierRejections.length);
+      let prompt = briefed;
       const before = await snapshotWorktree(row.worktree_path);
       let decision: Decision | undefined;
       let lastProblem = "";
@@ -253,7 +255,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         if (!("problem" in parsed)) decision = parsed;
         else {
           lastProblem = parsed.problem;
-          prompt = `Your answer is not valid: ${parsed.problem}\n\nAnswer again, with the JSON object alone.`;
+          prompt = `Your answer is not valid: ${parsed.problem}\n\nAnswer again, with the JSON object alone.\n\n${briefed}`;
         }
       }
       if (!decision) return await handBack(row, "invalid_decision", `The Orchestrator's answer was invalid twice: ${lastProblem}`);
@@ -266,7 +268,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         await deps.decide({ gateId, action: decision.action, feedback: decision.action === "reject" ? decision.feedback : undefined }, { by: "orchestrator", reasoning: decision.reasoning });
       } catch (e: any) {
         // Decided meanwhile by the human, or the Run was abandoned: that answer wins, this one is discarded.
-        if (control.signal.aborted || e?.constructor?.name === "GateError") return;
+        if (control.signal.aborted || (e instanceof GateError && /already decided/.test(e.message))) return;
         await handBack(row, "invalid_decision", `The Gate refused the Orchestrator's decision: ${e?.message ?? e}`);
       }
     } finally {

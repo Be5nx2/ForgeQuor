@@ -1406,8 +1406,8 @@ export function createForge(deps: ForgeDeps): Forge {
 
     decideGate(input) {
       // A decision of the human's wins over one the Orchestrator is still working on.
-      orchestrator.cancel(input.gateId);
-      return decide(input, { by: "human" });
+      // Only once it is made: a refused decision (no Feedback...) leaves the Gate to the Orchestrator.
+      return decide(input, { by: "human" }).then((detail) => (orchestrator.cancel(input.gateId), detail));
     },
 
     abandonRun: abandon,
