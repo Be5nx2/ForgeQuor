@@ -1,10 +1,17 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+function isBareRepo(dir: string): boolean {
+  return existsSync(join(dir, "HEAD")) && existsSync(join(dir, "objects")) && !existsSync(join(dir, ".git"));
+}
+
 export function git(cwd: string, ...args: string[]): string {
-  return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  // When cwd is a bare repo, set GIT_DIR=. so git treats the access as explicit
+  // (required when safe.bareRepository=explicit, introduced in git 2.45+).
+  const env = isBareRepo(cwd) ? { ...process.env, GIT_DIR: "." } : undefined;
+  return execFileSync("git", args, { cwd, encoding: "utf8", ...(env ? { env } : {}) }).trim();
 }
 
 export interface TempRepo {
