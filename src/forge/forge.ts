@@ -906,6 +906,11 @@ export function createForge(deps: ForgeDeps): Forge {
       throw new RunStateError(`Run ${runId} is not on Autopilot.`);
     }
     orchestrator.cancelRun(runId);
+    // Paused on the Orchestrator's Quota (a Gate open, nothing running): nothing will resume it now, so it waits for the human.
+    await pool.query(
+      "UPDATE runs SET state = 'waiting', resume_at = NULL, updated_at = now() WHERE id = $1 AND state = 'paused' AND EXISTS (SELECT 1 FROM gates WHERE run_id = $1 AND decided_at IS NULL)",
+      [runId],
+    );
     changed(runId);
     // A Gate the Orchestrator was still deciding was held back from the human: it waits for them now, like any Gate.
     const open = (await pool.query("SELECT kind, reason, handed_back_reason FROM gates WHERE run_id = $1 AND decided_at IS NULL ORDER BY id DESC LIMIT 1", [runId])).rows[0];

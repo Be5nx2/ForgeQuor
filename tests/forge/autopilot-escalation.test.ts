@@ -296,6 +296,22 @@ describe("an Orchestrator that fails", () => {
 });
 
 describe("an Orchestrator whose Quota is exhausted", () => {
+  it("is taken over while paused: the Run waits for the human, who decides the open Gate", async () => {
+    const p = await project();
+    team([() => ({ status: "quota_exhausted", resetsAt: new Date("2030-01-01T12:00:00Z") })]);
+    const paused = await autopilotRun(p);
+    expect(paused.state).toBe("paused");
+    notifier.sent.length = 0;
+
+    const taken = await forge.takeOverRun(paused.id);
+
+    expect(taken).toMatchObject({ state: "waiting", autopilot: null, resumeAt: null });
+    expect(notifier.sent.map((n) => n.message)).toEqual([expect.stringContaining("final Gate open")]);
+    await forge.decideGate({ gateId: finalGates(taken)[0]!.id, action: "approve" });
+    expect(await forge.getRun(paused.id)).toMatchObject({ state: "approved" });
+    expect(orchestratorCalls()).toHaveLength(1);
+  });
+
   it("pauses the Run until the reset, notifies the human, and decides again after it", async () => {
     const p = await project();
     const resetsAt = new Date("2030-01-01T12:00:00Z");
