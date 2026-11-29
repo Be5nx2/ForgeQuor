@@ -56,7 +56,7 @@ A Run launched on Autopilot has an Orchestrator (a Seat, Claude Opus by default,
 
 Small display fixes from Dogfood Notes #4, #5 and #8 (triaged 2026-11-29). `pol-05` and `pol-06` are meant as first Autopilot Runs on Forgequor (`ap-08`).
 
-- [ ] `pol-05` **Dogfood Inbox opens on new Notes**: opening the Dogfood Inbox shows the Notes still to triage, not all of them.
+- [x] `pol-05` **Dogfood Inbox opens on new Notes**: opening the Dogfood Inbox shows the Notes still to triage, not all of them.
   - Spec: none; Dogfood Note #8
   - Blocked by: none
   - Acceptance: the Status filter starts on "new" when the Inbox opens; the human can still pick any status, including all; the empty state for "new" says there is nothing left to triage; the sidebar count is unchanged; front logic tested, checked in a browser.

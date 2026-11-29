@@ -4,6 +4,7 @@ import { getJson, postJson, putJson, type DogfoodExport, type DogfoodNote, type 
 import EmptyState from "../components/EmptyState.vue";
 import ErrorState from "../components/ErrorState.vue";
 import LoadingState from "../components/LoadingState.vue";
+import { initialInboxFilter, inboxEmptyState, type InboxFilter } from "../inbox";
 
 /** The Dogfood Inbox: every note newest first, with filters and the buttons that triage or dismiss them. */
 const props = defineProps<{
@@ -13,7 +14,7 @@ const props = defineProps<{
 const emit = defineEmits<{ count: [n: number] }>();
 
 const notes = ref<DogfoodNote[]>([]);
-const filter = ref({ status: "", nature: "", target: "" });
+const filter = ref<InboxFilter>(initialInboxFilter());
 const error = ref("");
 /** Why the list itself could not load (a failed triage or export stays in `error`, above the list). */
 const loadError = ref("");
@@ -118,8 +119,7 @@ watch(() => props.version, load);
   <p v-if="error" class="banner" role="alert">{{ error }}</p>
   <ErrorState v-if="loadError" title="Could not load the notes" text="The Forgequor server did not answer. Check that it is running, then retry." :details="loadError" @retry="load" />
   <LoadingState v-else-if="!loaded" what="notes" />
-  <EmptyState v-else-if="!notes.length && (filter.status || filter.nature || filter.target)" title="No note matches these filters" text="Change the filters to see more notes." />
-  <EmptyState v-else-if="!notes.length" title="No note yet" text="Use + Note in the sidebar to jot down what you notice while using Forgequor." />
+  <EmptyState v-else-if="!notes.length" :title="inboxEmptyState(filter).title" :text="inboxEmptyState(filter).text" />
   <ul class="notes">
     <li v-for="n in notes" :key="n.id">
       <div class="note-head">

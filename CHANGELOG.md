@@ -4,6 +4,9 @@ All notable changes to Forgequor. Format: [Keep a Changelog](https://keepachange
 
 ## [Unreleased]
 
+### Changed
+- Dogfood Inbox opens on the "new" status filter so the first view shows notes still to triage; the empty state for that filter says "Nothing left to triage" instead of the generic no-match message; the initial filter and the empty-state copy live in a tested `inbox` logic module (pol-05).
+
 ### Fixed
 - Thinking events collapse into one "thinking… ×N" line in Live events (time and count update in place); they no longer count against the 100-line cap and no longer push real events out (pol-06).
 
