@@ -64,7 +64,7 @@ Small display fixes from Dogfood Notes #4, #5 and #8 (triaged 2026-11-29). `pol-
   - Spec: none; Dogfood Note #4
   - Blocked by: none
   - Acceptance: consecutive thinking-token events of a Claude Step (today `other` events summarised `system thinking_tokens`) collapse into one line that updates its count and time; the next text or tool event starts a new line; they no longer push real events out of the capped Live events list; the stored attempt log is unchanged; the grouping lives in a tested front logic module; checked in a browser on a real Step.
-- [ ] `pol-07` **Agent output shown formatted**: in the Run detail, what an Agent wrote is shown as Markdown or as indented JSON when it is one, and as plain text otherwise.
+- [x] `pol-07` **Agent output shown formatted**: in the Run detail, what an Agent wrote is shown as Markdown or as indented JSON when it is one, and as plain text otherwise.
   - Spec: none; Dogfood Note #5
   - Blocked by: none
   - Acceptance: one detection rule (valid JSON → indented and highlighted, otherwise Markdown, plain text only for terminal output) in a tested front logic module; applied to Step attempt summaries, Reviewers' Remarks, Feedback and Gate evidence that is not already Markdown; Check output and errors stay as plain text; no HTML from an Agent is ever rendered unescaped (the existing Markdown component's rules); checked in a browser on a Run with a spec, a review and a Check.
