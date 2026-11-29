@@ -10,31 +10,6 @@ Nothing in progress.
 
 ## Next
 
-### The `forgequor` command
-
-A `forgequor` command (start, stop, restart, status, logs, open), installed once with `npm link`, runs Forgequor in the background from any folder, and the UI answers on `http://forgequor.localhost:4170` with a favicon. Source: the human's wish to start and stop the app in one command without thinking (grilled 2026-11-29). Spec: `docs/specs/cli.md`. `cli-02` and `cli-03` both change the launcher: do them one after the other.
-
-- [x] `cli-01` **Start, stop and status in the background**: the human runs `forgequor start` from any folder, gets their terminal back with Forgequor running, and `forgequor stop` ends it with its Agents.
-  - Spec: `docs/specs/cli.md`
-  - Blocked by: none
-  - Acceptance: a launcher module holds the subcommands behind one entry (arguments in, exit code and printed text out; server command, records folder, port, URL opener and readers injected); a `forgequor` executable declared in `package.json` reads `.env` like `npm start` and calls it with the real values, so `npm link` once makes it work from any folder on the linked checkout; `start` runs the same entry point as `npm start` through `tsx`, detached and in its own process group, its output appended to `~/.forgequor/forgequor.log`, its PID in `~/.forgequor/`, waits for the health route and prints `http://forgequor.localhost:<port>`; `start` when already running prints the link and exits 0; an outdated PID file (process gone) is removed quietly; `stop` sends `SIGTERM` to the process group, waits for the exit, removes the PID file and reminds that running Runs restart their Step at the next start; `stop` when not running says so and exits 0; `status` says running or not (exit 0 or 1) with the link; the README has an install-and-use section; launcher tests with a fake server, a temporary records folder and a free port (start, status, stop, start twice, stop twice, outdated PID file); checked by hand with `npm link` and Brave.
-- [x] `cli-02` **Start and stop never mislead**: whatever the state of the port or the server, `start` and `stop` say what is going on and never kill what they did not start.
-  - Spec: `docs/specs/cli.md`
-  - Blocked by: `cli-01`
-  - Acceptance: `start` prints git, gh, claude and codex (✓ or ✗ with what to do, read from the health route) and the checkout's branch, with a warning when it is not `main`; `start` refuses (exit 1, clear message) when the port is held by a Forgequor it did not start or by something that is not Forgequor; `stop` refuses a Forgequor it did not start and says where it answers; a server exiting during start, or not answering within two minutes (then stopped), makes `start` print the last 20 lines of the log and exit 1; a server still alive 15 seconds after `SIGTERM` gets `SIGKILL` on its group and a warning that Agents may have survived; `status` shows PID, uptime, link, branch and tools, and reports a Forgequor not started by the command; launcher tests with fake-server modes (foreign Forgequor, not Forgequor, exits at once, never answers, ignores `SIGTERM`).
-- [x] `cli-03` **Restart, logs, open and help**: the human restarts, follows the log, opens the UI and finds the subcommands without remembering them.
-  - Spec: `docs/specs/cli.md`
-  - Blocked by: `cli-01`
-  - Acceptance: `restart` stops then starts (and starts when nothing was running); `logs` follows the current log until interrupted, and says when there is no log yet; `open` opens the link with the system opener, warning first when Forgequor is not running; `forgequor` alone, `help` and an unknown subcommand list the subcommands (exit 0 for the first two, 1 for an unknown one); the README lists every subcommand; launcher tests with the fake server and a recorded opener.
-- [x] `cli-04` **A favicon drawn from the emblem**: the Forgequor tab and its bookmark are recognisable at a glance.
-  - Spec: `docs/specs/cli.md`
-  - Blocked by: none
-  - Acceptance: a small icon drawn from the emblem (anvil and cube, electric blue and forge orange from `docs/BRAND_IDENTITY.md`, readable at 16 px, no third-party logo) is served with the UI and declared in its page; checked by hand in Brave on the tab and on a bookmark of `http://forgequor.localhost:4170`.
-- [x] `cli-05` **Logs archived and cleaned up**: the log stays short, earlier days are kept by date, and nothing older than 14 days is left on the disk.
-  - Spec: `docs/specs/cli.md`
-  - Blocked by: `cli-01`
-  - Acceptance: an archiving module copies the current log to a dated file in `~/.forgequor/logs/` (appending when the day already has one) then empties it, and deletes archives older than `FORGEQUOR_LOG_DAYS` days (default 14, a bad value refused at startup like the other settings); the launcher runs it at each start before the server starts; the launcher tells the server where its log is, and the server runs it every day alongside the Archived Runs purge; a server started by `npm start` (no log file) archives nothing; `FORGEQUOR_LOG_DAYS` is in `.env.example` and the README; tests of the archiving module with a temporary folder and a fixed clock (copy and empty, same day appended, retention, no log file), and a launcher test that a start archives the previous log.
-
 ### Autopilot
 
 A Run launched on Autopilot has an Orchestrator (a Seat, Claude Opus by default, one session per Run) answer its Gates with traced Delegated Decisions, Directives given at launch, caps, Hand-backs and a Take over button; the final pull request is always merged by the human. Also a Base branch in New Run. Source: the human's wish to run complete Workflows unattended (grilled 2026-11-28). Spec: `docs/specs/autopilot.md`. ADR 0009.
@@ -73,66 +48,6 @@ A Run launched on Autopilot has an Orchestrator (a Seat, Claude Opus by default,
   - Blocked by: `ap-07`
   - Acceptance: a small Forgequor roadmap item is run on Autopilot, its pull request merged by the human, with a short note of what the Orchestrator got wrong or asked for.
 
-### Effort per Seat
-
-Each Seat gains an effort level next to its Runner and model, picked from the Runner's own levels (read from the CLIs at startup), set by environment, Team page or New Run, recorded on each Step attempt. Source: Dogfood Note #2. Spec: `docs/specs/seat-effort.md`.
-
-- [x] `eff-01` **Runner Catalog and real Codex models**: Forgequor learns each Runner's models and effort levels from the CLIs at startup, and the Team page offers the Codex models the installed Codex really serves.
-  - Spec: `docs/specs/seat-effort.md`
-  - Blocked by: none
-  - Acceptance: a Runner Catalog read once at startup, kept in memory: Codex through `codex app-server` (`initialize`, `initialized`, `model/list`; per model its `supportedReasoningEfforts` and `defaultReasoningEffort`, the `isDefault` model, hidden models skipped; timeout and process group always killed, like the Quota reading), Claude Code from the `--effort` line of `claude --help`; a failing, slow or garbled reading falls back to the built-in list (Claude `low, medium, high, xhigh, max`; Codex `low, medium, high, xhigh, max, ultra`), logged once and flagged; no Quota spent; `GET /api/team` carries the Catalog (models, default model, levels per model, fallback flag) instead of the hand-written aliases; the Team page's model suggestions come from it and the model field stays free text; the fallback is flagged on the Team page; Catalog tests on a recorded `model/list` answer and a fake `claude --help`, one real reading of each in the smoke tests; checked in a browser.
-- [x] `eff-02` **Effort set on the Team page reaches the CLI**: the human picks an effort per Seat on the Team page, the next Step runs with it, and the Run detail shows it.
-  - Spec: `docs/specs/seat-effort.md`
-  - Blocked by: `eff-01`
-  - Acceptance: the Seat setting gains an optional effort (schema change on the Team's Seats), read from `FORGEQUOR_<SEAT>_EFFORT` (empty is unset) with environment, then Team, then default precedence and the environment value locked; `PUT /api/team/:seat` accepts `effort` (null or empty clears it); one validation rule against the Catalog for the Seat's effective Runner and model refuses an unknown level or a Runner or model change that strands the effort (400, naming the accepted levels), a locked field is 409; the Team page offers a closed select per Seat ("Runner default" first, levels recomputed when Runner or model changes, a no-longer-valid level shown invalid and blocking Save), in a tested logic module meant to be shared with New Run; the effort is frozen with the Run's Seats and the Step request carries it: Claude `--effort <level>`, Codex `-c model_reasoning_effort="<level>"`, nothing added when empty; Step attempts record the effort (schema change, older attempts read null); the Run detail shows it after the model in the Step rail and in "Seats used" (grouped by Runner, model and effort), nothing added for the Runner default; GLOSSARY gains Effort and Runner Catalog; Forge tests on the real database, route tests, Runner tests with the fake CLI, `runDetail.ts` tests, the Team BA sets an effort and sees it on the next attempt; checked in a browser.
-- [x] `eff-03` **Effort for one Run in New Run**: the human gives one Run a different effort from the Team's, from the Seats section of New Run.
-  - Spec: `docs/specs/seat-effort.md`
-  - Blocked by: `eff-02`
-  - Acceptance: `POST /api/runs` accepts `effort` in each Seat override, checked by the same rule (400 invalid, 409 locked); New Run's Seats section offers the same closed select through the shared logic module, sends only what differs from the Team, and keeps an environment-held effort locked; the override is frozen with the Run's Seats at start, so a later Team change leaves the Run alone; Forge and route tests on overrides, checked in a browser.
-- [x] `eff-04` **Refuse to start on an invalid effort variable**: Forgequor stops at startup when a `FORGEQUOR_<SEAT>_EFFORT` holds a level its Seat cannot run.
-  - Spec: `docs/specs/seat-effort.md`
-  - Blocked by: `eff-02`
-  - Acceptance: after the Catalog is read and before the server listens, each environment-held effort is checked against its Seat's effective Runner and model; a failure stops Forgequor with a message naming the variable and the accepted levels; a pure function from environment settings and Catalog to "fine" or the list of faults, tested directly, `main` only acts on its answer; invalid environment Runners and models keep today's behaviour.
-
-### Project removal and purge now
-
-Remove a **Project** from Forgequor (active Runs abandoned, every Run deleted, the human's repository untouched beyond what Archiving removes, typed-name confirmation, resumable after a failure) and purge Archived Runs on demand, per Project or for all. Source: Dogfood Note #1. Spec: `docs/specs/project-removal.md`.
-
-- [x] `rm-01` **Purge Archived Runs now**: the human clears Archived Runs on demand, for every Project from the top of the Projects screen or for one Project from its new Danger zone, without waiting 60 days.
-  - Spec: `docs/specs/project-removal.md`
-  - Blocked by: none
-  - Acceptance: a Forge operation deletes the Archived Runs in scope (all Projects or one), whatever their age, with everything that belongs to them, and returns the count; active and finished-not-Archived Runs are never touched; the daily purge is unchanged; the log uses the daily purge's wording; an HTTP route (400 bad input, 404 unknown Project); "Purge Archived Runs" at the top of the Projects screen and a red Danger zone at the bottom of the Project form with "Purge its Archived Runs now"; a simple confirmation states the count; buttons disabled with "No Archived Run" at zero; a "Starting over" section in the README (stop Forgequor, drop the database or its Docker volume, empty the worktrees folder); Forge tests on the real database, route tests, front logic in a tested module, checked in a browser.
-- [x] `rm-02` **Remove a Project without active Runs**: the human removes a Project from its Danger zone after typing its name; Forgequor forgets it and every Run it had, and the repository stays as it is.
-  - Spec: `docs/specs/project-removal.md`
-  - Blocked by: `rm-01`
-  - Acceptance: a removal preview read (Runs count, active Runs with their pull request, Archived count); the Project gains a removal mark (schema change); finished Runs not yet Archived go through the Archive clean-up on disk, then every Run is deleted by cascade, then the Project with its own settings (Skill Packs and other per-Project rows, by cascade); the Project's folder, its other branches and GitHub are untouched; Dogfood Notes unchanged; re-registering the same folder gives a fresh Project; a Project with an active Run is refused with a clear message (lifted by rm-03); the confirmation enables Remove only when the typed name matches exactly and shows the Runs count; the sidebar falls back to All Projects; counts logged; Forge tests on the real database with temporary repositories, route tests (404, 400, 409), front logic tested, checked in a browser.
-- [x] `rm-03` **Abandon active Runs and resume after a failure**: removing a Project with work in progress abandons it like the Abandon button, and a removal that fails half-way can be retried.
-  - Spec: `docs/specs/project-removal.md`
-  - Blocked by: `rm-02`
-  - Acceptance: the removal abandons each Queued, Running, Waiting, Paused and Approved Run through the existing abandon (open pull request closed and remote branch deleted, a merged one ends Merged, a running Step stopped) and no longer refuses; the confirmation lists the active Runs with the pull request each will close; while the removal mark is set, launching a Run on the Project is refused and the scheduler never starts its Queued Runs; a code host failure stops the removal, keeps the Project and its mark, and names the failing step (502); the Projects screen shows "Removal interrupted" with Retry, across restarts, never resumed automatically; a retry picks up where it stopped; Forge tests with a fake code host failing then answering, route tests, checked in a browser.
-
-### Polish
-
-Small fixes found by dogfooding (Dogfood Notes triaged with `/dogfood-triage`).
-
-- [x] `pol-01` **Readable Quota bars**: each vendor shows its five-hour and weekly windows as real gauges the human reads at a glance, instead of the compact "5h 25% resets …" text.
-  - Spec: `docs/specs/m4-comfort.md` (Quota bars); Dogfood Note #3
-  - Blocked by: none
-  - Acceptance: one gauge per window (five-hour, week) with a clear label, the percent used and the reset time apart; the gauge colour follows the status system (orange from a threshold, red when exhausted); an unknown reading stays greyed "unknown" with its age; same data and refresh as today; checked in a browser at 1440 px.
-- [x] `pol-02` **Codex Quota read on demand**: the Codex bar is filled at startup and every 5 minutes like Claude's, without waiting for a Codex Step.
-  - Spec: `docs/specs/m4-comfort.md` (Quota Reading); Dogfood Note #3
-  - Blocked by: none
-  - Acceptance: the Codex Runner gains `readQuota()` that starts `codex app-server`, sends `initialize`, `initialized` then `account/rateLimits/read`, and maps `rateLimits.primary` (300 min) and `secondary` (10080 min) to the five-hour and weekly windows (`usedPercent`, `resetsAt` in epoch seconds); it costs no Quota and times out cleanly; a failure leaves the last reading and is logged, never disturbing a Step; the session-file reading after a Step stays as a fallback; unit tests on a recorded answer, plus one real call in the smoke tests.
-- [x] `pol-03` **Stable timing tests**: the full suite passes on the first run, every run, so a red run always means a real bug.
-  - Spec: none (found while orchestrating, 2026-11-28)
-  - Blocked by: none
-  - Acceptance: the tests seen failing at random under a full run, then passing on a rerun, are made deterministic (injected clock and `every`, awaited idle points instead of sleeps or real timers, no shared state between files): at least `tests/forge/quota.test.ts` ("asks once more when a Step ends while a reading is under way"), `tests/forge/feature-art.test.ts` ("sends back Asset Requests…"), `tests/forge/parallel-steps.test.ts`, `tests/store/frozen-definitions.test.ts`; the one full run where every test hung about 10 minutes is explained (a lock, a leaked server or process, a database contention) and prevented; the full suite passes 5 runs in a row; tests keep testing through the public interfaces.
-
-- [x] `pol-04` **Keep the last Quota on an empty reading**: when a vendor answers a Quota reading with no figures, the bars keep the last ones instead of turning "unknown".
-  - Spec: none (found by the BA run of 2026-11-28: `claude -p /usage` logged "Usage fetch returned a fieldless body" and printed no limits)
-  - Blocked by: none
-  - Acceptance: a full reading with no percent, no reset time and not exhausted is not recorded nor pushed live; the last reading stays and its age grows; one warning per outage in the log; a later reading with figures is recorded as before; a Forge test drives it with the manual timer; the Team BA finds the Developer's attempt by `stepId`.
-
 ## Icebox
 
 - Child Runs: a feature Run splitting its spec into one Run per ticket (ADR 0001).
@@ -169,6 +84,91 @@ Small fixes found by dogfooding (Dogfood Notes triaged with `/dogfood-triage`).
   - tests that abandon a Run by SQL instead of the Forge interface; README art path omits `animations`.
 
 ## Done
+
+### The `forgequor` command (done 2026-11-29)
+
+A `forgequor` command (start, stop, restart, status, logs, open), installed once with `npm link`, runs Forgequor in the background from any folder, and the UI answers on `http://forgequor.localhost:4170` with a favicon. Source: the human's wish to start and stop the app in one command without thinking (grilled 2026-11-29). Spec: `docs/specs/cli.md`. `cli-02` and `cli-03` both change the launcher: do them one after the other.
+
+- [x] `cli-01` **Start, stop and status in the background**: the human runs `forgequor start` from any folder, gets their terminal back with Forgequor running, and `forgequor stop` ends it with its Agents.
+  - Spec: `docs/specs/cli.md`
+  - Blocked by: none
+  - Acceptance: a launcher module holds the subcommands behind one entry (arguments in, exit code and printed text out; server command, records folder, port, URL opener and readers injected); a `forgequor` executable declared in `package.json` reads `.env` like `npm start` and calls it with the real values, so `npm link` once makes it work from any folder on the linked checkout; `start` runs the same entry point as `npm start` through `tsx`, detached and in its own process group, its output appended to `~/.forgequor/forgequor.log`, its PID in `~/.forgequor/`, waits for the health route and prints `http://forgequor.localhost:<port>`; `start` when already running prints the link and exits 0; an outdated PID file (process gone) is removed quietly; `stop` sends `SIGTERM` to the process group, waits for the exit, removes the PID file and reminds that running Runs restart their Step at the next start; `stop` when not running says so and exits 0; `status` says running or not (exit 0 or 1) with the link; the README has an install-and-use section; launcher tests with a fake server, a temporary records folder and a free port (start, status, stop, start twice, stop twice, outdated PID file); checked by hand with `npm link` and Brave.
+- [x] `cli-02` **Start and stop never mislead**: whatever the state of the port or the server, `start` and `stop` say what is going on and never kill what they did not start.
+  - Spec: `docs/specs/cli.md`
+  - Blocked by: `cli-01`
+  - Acceptance: `start` prints git, gh, claude and codex (✓ or ✗ with what to do, read from the health route) and the checkout's branch, with a warning when it is not `main`; `start` refuses (exit 1, clear message) when the port is held by a Forgequor it did not start or by something that is not Forgequor; `stop` refuses a Forgequor it did not start and says where it answers; a server exiting during start, or not answering within two minutes (then stopped), makes `start` print the last 20 lines of the log and exit 1; a server still alive 15 seconds after `SIGTERM` gets `SIGKILL` on its group and a warning that Agents may have survived; `status` shows PID, uptime, link, branch and tools, and reports a Forgequor not started by the command; launcher tests with fake-server modes (foreign Forgequor, not Forgequor, exits at once, never answers, ignores `SIGTERM`).
+- [x] `cli-03` **Restart, logs, open and help**: the human restarts, follows the log, opens the UI and finds the subcommands without remembering them.
+  - Spec: `docs/specs/cli.md`
+  - Blocked by: `cli-01`
+  - Acceptance: `restart` stops then starts (and starts when nothing was running); `logs` follows the current log until interrupted, and says when there is no log yet; `open` opens the link with the system opener, warning first when Forgequor is not running; `forgequor` alone, `help` and an unknown subcommand list the subcommands (exit 0 for the first two, 1 for an unknown one); the README lists every subcommand; launcher tests with the fake server and a recorded opener.
+- [x] `cli-04` **A favicon drawn from the emblem**: the Forgequor tab and its bookmark are recognisable at a glance.
+  - Spec: `docs/specs/cli.md`
+  - Blocked by: none
+  - Acceptance: a small icon drawn from the emblem (anvil and cube, electric blue and forge orange from `docs/BRAND_IDENTITY.md`, readable at 16 px, no third-party logo) is served with the UI and declared in its page; checked by hand in Brave on the tab and on a bookmark of `http://forgequor.localhost:4170`.
+- [x] `cli-05` **Logs archived and cleaned up**: the log stays short, earlier days are kept by date, and nothing older than 14 days is left on the disk.
+  - Spec: `docs/specs/cli.md`
+  - Blocked by: `cli-01`
+  - Acceptance: an archiving module copies the current log to a dated file in `~/.forgequor/logs/` (appending when the day already has one) then empties it, and deletes archives older than `FORGEQUOR_LOG_DAYS` days (default 14, a bad value refused at startup like the other settings); the launcher runs it at each start before the server starts; the launcher tells the server where its log is, and the server runs it every day alongside the Archived Runs purge; a server started by `npm start` (no log file) archives nothing; `FORGEQUOR_LOG_DAYS` is in `.env.example` and the README; tests of the archiving module with a temporary folder and a fixed clock (copy and empty, same day appended, retention, no log file), and a launcher test that a start archives the previous log.
+
+### Polish (done 2026-11-28)
+
+Small fixes found by dogfooding (Dogfood Notes triaged with `/dogfood-triage`).
+
+- [x] `pol-01` **Readable Quota bars**: each vendor shows its five-hour and weekly windows as real gauges the human reads at a glance, instead of the compact "5h 25% resets …" text.
+  - Spec: `docs/specs/m4-comfort.md` (Quota bars); Dogfood Note #3
+  - Blocked by: none
+  - Acceptance: one gauge per window (five-hour, week) with a clear label, the percent used and the reset time apart; the gauge colour follows the status system (orange from a threshold, red when exhausted); an unknown reading stays greyed "unknown" with its age; same data and refresh as today; checked in a browser at 1440 px.
+- [x] `pol-02` **Codex Quota read on demand**: the Codex bar is filled at startup and every 5 minutes like Claude's, without waiting for a Codex Step.
+  - Spec: `docs/specs/m4-comfort.md` (Quota Reading); Dogfood Note #3
+  - Blocked by: none
+  - Acceptance: the Codex Runner gains `readQuota()` that starts `codex app-server`, sends `initialize`, `initialized` then `account/rateLimits/read`, and maps `rateLimits.primary` (300 min) and `secondary` (10080 min) to the five-hour and weekly windows (`usedPercent`, `resetsAt` in epoch seconds); it costs no Quota and times out cleanly; a failure leaves the last reading and is logged, never disturbing a Step; the session-file reading after a Step stays as a fallback; unit tests on a recorded answer, plus one real call in the smoke tests.
+- [x] `pol-03` **Stable timing tests**: the full suite passes on the first run, every run, so a red run always means a real bug.
+  - Spec: none (found while orchestrating, 2026-11-28)
+  - Blocked by: none
+  - Acceptance: the tests seen failing at random under a full run, then passing on a rerun, are made deterministic (injected clock and `every`, awaited idle points instead of sleeps or real timers, no shared state between files): at least `tests/forge/quota.test.ts` ("asks once more when a Step ends while a reading is under way"), `tests/forge/feature-art.test.ts` ("sends back Asset Requests…"), `tests/forge/parallel-steps.test.ts`, `tests/store/frozen-definitions.test.ts`; the one full run where every test hung about 10 minutes is explained (a lock, a leaked server or process, a database contention) and prevented; the full suite passes 5 runs in a row; tests keep testing through the public interfaces.
+
+- [x] `pol-04` **Keep the last Quota on an empty reading**: when a vendor answers a Quota reading with no figures, the bars keep the last ones instead of turning "unknown".
+  - Spec: none (found by the BA run of 2026-11-28: `claude -p /usage` logged "Usage fetch returned a fieldless body" and printed no limits)
+  - Blocked by: none
+  - Acceptance: a full reading with no percent, no reset time and not exhausted is not recorded nor pushed live; the last reading stays and its age grows; one warning per outage in the log; a later reading with figures is recorded as before; a Forge test drives it with the manual timer; the Team BA finds the Developer's attempt by `stepId`.
+
+### Effort per Seat (done 2026-11-28)
+
+Each Seat gains an effort level next to its Runner and model, picked from the Runner's own levels (read from the CLIs at startup), set by environment, Team page or New Run, recorded on each Step attempt. Source: Dogfood Note #2. Spec: `docs/specs/seat-effort.md`.
+
+- [x] `eff-01` **Runner Catalog and real Codex models**: Forgequor learns each Runner's models and effort levels from the CLIs at startup, and the Team page offers the Codex models the installed Codex really serves.
+  - Spec: `docs/specs/seat-effort.md`
+  - Blocked by: none
+  - Acceptance: a Runner Catalog read once at startup, kept in memory: Codex through `codex app-server` (`initialize`, `initialized`, `model/list`; per model its `supportedReasoningEfforts` and `defaultReasoningEffort`, the `isDefault` model, hidden models skipped; timeout and process group always killed, like the Quota reading), Claude Code from the `--effort` line of `claude --help`; a failing, slow or garbled reading falls back to the built-in list (Claude `low, medium, high, xhigh, max`; Codex `low, medium, high, xhigh, max, ultra`), logged once and flagged; no Quota spent; `GET /api/team` carries the Catalog (models, default model, levels per model, fallback flag) instead of the hand-written aliases; the Team page's model suggestions come from it and the model field stays free text; the fallback is flagged on the Team page; Catalog tests on a recorded `model/list` answer and a fake `claude --help`, one real reading of each in the smoke tests; checked in a browser.
+- [x] `eff-02` **Effort set on the Team page reaches the CLI**: the human picks an effort per Seat on the Team page, the next Step runs with it, and the Run detail shows it.
+  - Spec: `docs/specs/seat-effort.md`
+  - Blocked by: `eff-01`
+  - Acceptance: the Seat setting gains an optional effort (schema change on the Team's Seats), read from `FORGEQUOR_<SEAT>_EFFORT` (empty is unset) with environment, then Team, then default precedence and the environment value locked; `PUT /api/team/:seat` accepts `effort` (null or empty clears it); one validation rule against the Catalog for the Seat's effective Runner and model refuses an unknown level or a Runner or model change that strands the effort (400, naming the accepted levels), a locked field is 409; the Team page offers a closed select per Seat ("Runner default" first, levels recomputed when Runner or model changes, a no-longer-valid level shown invalid and blocking Save), in a tested logic module meant to be shared with New Run; the effort is frozen with the Run's Seats and the Step request carries it: Claude `--effort <level>`, Codex `-c model_reasoning_effort="<level>"`, nothing added when empty; Step attempts record the effort (schema change, older attempts read null); the Run detail shows it after the model in the Step rail and in "Seats used" (grouped by Runner, model and effort), nothing added for the Runner default; GLOSSARY gains Effort and Runner Catalog; Forge tests on the real database, route tests, Runner tests with the fake CLI, `runDetail.ts` tests, the Team BA sets an effort and sees it on the next attempt; checked in a browser.
+- [x] `eff-03` **Effort for one Run in New Run**: the human gives one Run a different effort from the Team's, from the Seats section of New Run.
+  - Spec: `docs/specs/seat-effort.md`
+  - Blocked by: `eff-02`
+  - Acceptance: `POST /api/runs` accepts `effort` in each Seat override, checked by the same rule (400 invalid, 409 locked); New Run's Seats section offers the same closed select through the shared logic module, sends only what differs from the Team, and keeps an environment-held effort locked; the override is frozen with the Run's Seats at start, so a later Team change leaves the Run alone; Forge and route tests on overrides, checked in a browser.
+- [x] `eff-04` **Refuse to start on an invalid effort variable**: Forgequor stops at startup when a `FORGEQUOR_<SEAT>_EFFORT` holds a level its Seat cannot run.
+  - Spec: `docs/specs/seat-effort.md`
+  - Blocked by: `eff-02`
+  - Acceptance: after the Catalog is read and before the server listens, each environment-held effort is checked against its Seat's effective Runner and model; a failure stops Forgequor with a message naming the variable and the accepted levels; a pure function from environment settings and Catalog to "fine" or the list of faults, tested directly, `main` only acts on its answer; invalid environment Runners and models keep today's behaviour.
+
+### Project removal and purge now (done 2026-11-28)
+
+Remove a **Project** from Forgequor (active Runs abandoned, every Run deleted, the human's repository untouched beyond what Archiving removes, typed-name confirmation, resumable after a failure) and purge Archived Runs on demand, per Project or for all. Source: Dogfood Note #1. Spec: `docs/specs/project-removal.md`.
+
+- [x] `rm-01` **Purge Archived Runs now**: the human clears Archived Runs on demand, for every Project from the top of the Projects screen or for one Project from its new Danger zone, without waiting 60 days.
+  - Spec: `docs/specs/project-removal.md`
+  - Blocked by: none
+  - Acceptance: a Forge operation deletes the Archived Runs in scope (all Projects or one), whatever their age, with everything that belongs to them, and returns the count; active and finished-not-Archived Runs are never touched; the daily purge is unchanged; the log uses the daily purge's wording; an HTTP route (400 bad input, 404 unknown Project); "Purge Archived Runs" at the top of the Projects screen and a red Danger zone at the bottom of the Project form with "Purge its Archived Runs now"; a simple confirmation states the count; buttons disabled with "No Archived Run" at zero; a "Starting over" section in the README (stop Forgequor, drop the database or its Docker volume, empty the worktrees folder); Forge tests on the real database, route tests, front logic in a tested module, checked in a browser.
+- [x] `rm-02` **Remove a Project without active Runs**: the human removes a Project from its Danger zone after typing its name; Forgequor forgets it and every Run it had, and the repository stays as it is.
+  - Spec: `docs/specs/project-removal.md`
+  - Blocked by: `rm-01`
+  - Acceptance: a removal preview read (Runs count, active Runs with their pull request, Archived count); the Project gains a removal mark (schema change); finished Runs not yet Archived go through the Archive clean-up on disk, then every Run is deleted by cascade, then the Project with its own settings (Skill Packs and other per-Project rows, by cascade); the Project's folder, its other branches and GitHub are untouched; Dogfood Notes unchanged; re-registering the same folder gives a fresh Project; a Project with an active Run is refused with a clear message (lifted by rm-03); the confirmation enables Remove only when the typed name matches exactly and shows the Runs count; the sidebar falls back to All Projects; counts logged; Forge tests on the real database with temporary repositories, route tests (404, 400, 409), front logic tested, checked in a browser.
+- [x] `rm-03` **Abandon active Runs and resume after a failure**: removing a Project with work in progress abandons it like the Abandon button, and a removal that fails half-way can be retried.
+  - Spec: `docs/specs/project-removal.md`
+  - Blocked by: `rm-02`
+  - Acceptance: the removal abandons each Queued, Running, Waiting, Paused and Approved Run through the existing abandon (open pull request closed and remote branch deleted, a merged one ends Merged, a running Step stopped) and no longer refuses; the confirmation lists the active Runs with the pull request each will close; while the removal mark is set, launching a Run on the Project is refused and the scheduler never starts its Queued Runs; a code host failure stops the removal, keeps the Project and its mark, and names the failing step (502); the Projects screen shows "Removal interrupted" with Retry, across restarts, never resumed automatically; a retry picks up where it stopped; Forge tests with a fake code host failing then answering, route tests, checked in a browser.
 
 ### UI refresh (done 2026-11-28)
 
