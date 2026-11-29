@@ -30,6 +30,15 @@ type Succeeded = Extract<StepResult, { status: "succeeded" }>;
  * every Workflow: success returns it; failure or timeout opens an Escalation naming the Agent; Quota exhaustion pauses
  * the Run. Returns null when the Run cannot go on (it waits at a Gate, is paused, or was abandoned).
  */
+function thinkingKind(raw: string): "thinking" | undefined {
+  try {
+    const msg = JSON.parse(raw);
+    return msg?.type === "system" && msg?.subtype === "thinking_tokens" ? "thinking" : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function runAgentStep(ctx: WorkflowContext, seat: AgentSeat, step: AgentStep): Promise<Succeeded | null> {
   const { run, stop, stepTimeoutMs, worktreePath, records } = ctx;
   const attemptId = await records.startAttempt({
@@ -59,7 +68,8 @@ export async function runAgentStep(ctx: WorkflowContext, seat: AgentSeat, step: 
       { instructions: step.instructions, prompt: step.prompt, images: step.images, readonly: step.readonly, session: step.session, cwd: worktreePath, model: seat.model, effort: seat.effort, signal: abort.signal },
       (e) => {
         if (e.raw) log.push(e.raw);
-        ctx.emit({ type: "progress", runId: run.id, attemptId, kind: e.kind, summary: e.summary });
+        const kind = thinkingKind(e.raw) ?? e.kind;
+        ctx.emit({ type: "progress", runId: run.id, attemptId, kind, summary: e.summary });
       },
     );
   } finally {
