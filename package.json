@@ -3,6 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "bin": {
+    "forgequor": "bin/forgequor.mjs"
+  },
   "engines": {
     "node": ">=22"
   },

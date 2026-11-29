@@ -45,6 +45,28 @@ Stop it with Ctrl+C. PostgreSQL keeps running in the background. To stop it:
 docker compose down
 ```
 
+### Run Forgequor in the background
+
+Install the command once, from the checkout:
+
+```bash
+npm link
+```
+
+Then, from any folder:
+
+```bash
+forgequor start    # starts Forgequor in the background and prints http://forgequor.localhost:4170
+forgequor status   # running (exit 0): pid, uptime, link, branch, tools; or not (exit 1)
+forgequor stop     # stops it, Agents included
+forgequor restart  # stops then starts it (just starts when it was not running)
+forgequor logs     # follows ~/.forgequor/forgequor.log live until Ctrl+C
+forgequor open     # opens the UI in the browser (warns first when it is not running)
+forgequor help     # lists these subcommands (also what `forgequor` alone and an unknown one print)
+```
+
+`start` prints the state of git, gh, claude and codex and the checkout's branch (with a warning off `main`). It refuses, killing nothing, when the port is held by a Forgequor started another way (for example `npm start`) or by another program (`FORGEQUOR_PORT` in `.env` changes the port), and shows the last log lines when Forgequor does not come up within 2 minutes. `stop` ends Forgequor, by force after 15 seconds (with a warning that Agents may have survived), and never stops a Forgequor it did not start. The server's output goes to `~/.forgequor/forgequor.log`, which is archived by day in `~/.forgequor/logs/` (at each start and at each local midnight, by the day the lines were written) and kept 14 days (`FORGEQUOR_LOG_DAYS`). Runs that were running restart their Step at the next start. `npm start` still works, in the foreground.
+
 ### Try a Run
 
 1. **Projects**: register a local git repository that has a GitHub remote. Its owner/name and default branch are read for you.
@@ -112,6 +134,7 @@ All settings are optional environment variables. Set them in the shell that runs
 | `FORGEQUOR_<SEAT>_EFFORT` | the Runner's default | Effort level of an Agent seat, one of its Runner's own levels (Claude Code `--effort`, Codex reasoning effort), such as `FORGEQUOR_ARCHITECT_EFFORT=high`. Locked on the Team page when set |
 | `FORGEQUOR_STEP_TIMEOUT_MINUTES` | `60` | An Agent's Step running longer is killed and escalated |
 | `FORGEQUOR_ARCHIVE_DAYS` | `60` | An archived Run is deleted, with everything that belongs to it, after this many days |
+| `FORGEQUOR_LOG_DAYS` | `14` | Days the daily archives of the log (`~/.forgequor/logs/`) are kept before deletion |
 | `FORGEQUOR_DOGFOOD_FOLDER` | `docs/dogfood` | Where a Dogfood Export is written (relative to the Forgequor checkout; created when missing; git-ignored) |
 | `FORGEQUOR_CHECK_TIMEOUT_MINUTES` | `10` | A Check command running longer is killed and counts as failed |
 

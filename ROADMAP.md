@@ -10,6 +10,31 @@ Nothing in progress.
 
 ## Next
 
+### The `forgequor` command
+
+A `forgequor` command (start, stop, restart, status, logs, open), installed once with `npm link`, runs Forgequor in the background from any folder, and the UI answers on `http://forgequor.localhost:4170` with a favicon. Source: the human's wish to start and stop the app in one command without thinking (grilled 2026-11-29). Spec: `docs/specs/cli.md`. `cli-02` and `cli-03` both change the launcher: do them one after the other.
+
+- [x] `cli-01` **Start, stop and status in the background**: the human runs `forgequor start` from any folder, gets their terminal back with Forgequor running, and `forgequor stop` ends it with its Agents.
+  - Spec: `docs/specs/cli.md`
+  - Blocked by: none
+  - Acceptance: a launcher module holds the subcommands behind one entry (arguments in, exit code and printed text out; server command, records folder, port, URL opener and readers injected); a `forgequor` executable declared in `package.json` reads `.env` like `npm start` and calls it with the real values, so `npm link` once makes it work from any folder on the linked checkout; `start` runs the same entry point as `npm start` through `tsx`, detached and in its own process group, its output appended to `~/.forgequor/forgequor.log`, its PID in `~/.forgequor/`, waits for the health route and prints `http://forgequor.localhost:<port>`; `start` when already running prints the link and exits 0; an outdated PID file (process gone) is removed quietly; `stop` sends `SIGTERM` to the process group, waits for the exit, removes the PID file and reminds that running Runs restart their Step at the next start; `stop` when not running says so and exits 0; `status` says running or not (exit 0 or 1) with the link; the README has an install-and-use section; launcher tests with a fake server, a temporary records folder and a free port (start, status, stop, start twice, stop twice, outdated PID file); checked by hand with `npm link` and Brave.
+- [x] `cli-02` **Start and stop never mislead**: whatever the state of the port or the server, `start` and `stop` say what is going on and never kill what they did not start.
+  - Spec: `docs/specs/cli.md`
+  - Blocked by: `cli-01`
+  - Acceptance: `start` prints git, gh, claude and codex (✓ or ✗ with what to do, read from the health route) and the checkout's branch, with a warning when it is not `main`; `start` refuses (exit 1, clear message) when the port is held by a Forgequor it did not start or by something that is not Forgequor; `stop` refuses a Forgequor it did not start and says where it answers; a server exiting during start, or not answering within two minutes (then stopped), makes `start` print the last 20 lines of the log and exit 1; a server still alive 15 seconds after `SIGTERM` gets `SIGKILL` on its group and a warning that Agents may have survived; `status` shows PID, uptime, link, branch and tools, and reports a Forgequor not started by the command; launcher tests with fake-server modes (foreign Forgequor, not Forgequor, exits at once, never answers, ignores `SIGTERM`).
+- [x] `cli-03` **Restart, logs, open and help**: the human restarts, follows the log, opens the UI and finds the subcommands without remembering them.
+  - Spec: `docs/specs/cli.md`
+  - Blocked by: `cli-01`
+  - Acceptance: `restart` stops then starts (and starts when nothing was running); `logs` follows the current log until interrupted, and says when there is no log yet; `open` opens the link with the system opener, warning first when Forgequor is not running; `forgequor` alone, `help` and an unknown subcommand list the subcommands (exit 0 for the first two, 1 for an unknown one); the README lists every subcommand; launcher tests with the fake server and a recorded opener.
+- [x] `cli-04` **A favicon drawn from the emblem**: the Forgequor tab and its bookmark are recognisable at a glance.
+  - Spec: `docs/specs/cli.md`
+  - Blocked by: none
+  - Acceptance: a small icon drawn from the emblem (anvil and cube, electric blue and forge orange from `docs/BRAND_IDENTITY.md`, readable at 16 px, no third-party logo) is served with the UI and declared in its page; checked by hand in Brave on the tab and on a bookmark of `http://forgequor.localhost:4170`.
+- [x] `cli-05` **Logs archived and cleaned up**: the log stays short, earlier days are kept by date, and nothing older than 14 days is left on the disk.
+  - Spec: `docs/specs/cli.md`
+  - Blocked by: `cli-01`
+  - Acceptance: an archiving module copies the current log to a dated file in `~/.forgequor/logs/` (appending when the day already has one) then empties it, and deletes archives older than `FORGEQUOR_LOG_DAYS` days (default 14, a bad value refused at startup like the other settings); the launcher runs it at each start before the server starts; the launcher tells the server where its log is, and the server runs it every day alongside the Archived Runs purge; a server started by `npm start` (no log file) archives nothing; `FORGEQUOR_LOG_DAYS` is in `.env.example` and the README; tests of the archiving module with a temporary folder and a fixed clock (copy and empty, same day appended, retention, no log file), and a launcher test that a start archives the previous log.
+
 ### Autopilot
 
 A Run launched on Autopilot has an Orchestrator (a Seat, Claude Opus by default, one session per Run) answer its Gates with traced Delegated Decisions, Directives given at launch, caps, Hand-backs and a Take over button; the final pull request is always merged by the human. Also a Base branch in New Run. Source: the human's wish to run complete Workflows unattended (grilled 2026-11-28). Spec: `docs/specs/autopilot.md`. ADR 0009.
@@ -121,6 +146,7 @@ Small fixes found by dogfooding (Dogfood Notes triaged with `/dogfood-triage`).
 - Automatic solo/duo review choice from diff size.
 - Visual Workflow editor.
 - Containerised or API-key Runners, multi-user studio instance.
+- Backend and UI in Docker images (explored and dropped for the `forgequor` command, 2026-11-29). What was learned: a container cannot run the host's CLIs (on macOS, Docker runs a Linux VM), so claude, codex, git, gh and every Check tool must live in the image next to the worktrees; Claude signs in with a `claude setup-token` token (`CLAUDE_CODE_OAUTH_TOKEN`, as the Mac keeps its sign-in in the Keychain), Codex with `codex login --device-auth` in a volume of its own (never a copy of `auth.json`); Project folders and worktrees mounted at the same absolute paths keep the database valid in both modes; on OrbStack, reading many small files from a mounted folder was about 3.5× slower than native, writing about the same; the macOS Notifier (`osascript`) and SSH remotes need replacements inside a container.
 - Project registration accepts a GitHub remote not named `origin` (today refused as "no GitHub remote").
 - Lock migrations so two Forgequor starts at once cannot apply them twice.
 - After a hard crash of Forgequor (kill -9, power loss), detached Runner and Check process groups survive; on restart, kill or wait for them before restarting the Step, so two Developers never share a worktree.
