@@ -1,13 +1,21 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { archiveLog, DEFAULT_LOG_DAYS } from "../startup/log-archive.js";
+import type { ToolReport } from "../startup/preflight.js";
 
 /** What the launcher needs from the outside, so tests can run it against a fake server in a temporary folder. */
 export interface LauncherDeps {
   /** The command that runs the server in the foreground (the same entry point as `npm start`). */
-  server: { command: string; args: string[]; cwd: string; env?: NodeJS.ProcessEnv };
+  server: {
+    command: string;
+    args: string[];
+    cwd: string;
+    env?: NodeJS.ProcessEnv;
+    /** The server's entry script, which its command line must contain to count as ours (default: the last of `args`). */
+    entry?: string;
+  };
   /** The folder holding `forgequor.pid` and `forgequor.log` (`~/.forgequor`). */
   recordsDir: string;
   port: number;
@@ -27,18 +35,40 @@ export interface LauncherDeps {
   logDays?: number;
   /** The clock, for the log archive's date (default the real one). */
   now?: () => Date;
+  /** The command line of a process, or undefined when it is gone (default `ps -o command= -p <pid>`). */
+  readCommand?: (pid: number) => string | undefined;
   /** Ends `logs`, which otherwise follows until the process is interrupted. */
   signal?: AbortSignal;
 }
 
-/** One tool of the health route (same shape as `ToolReport` in the server's preflight). */
-interface ToolLine {
-  tool: string;
-  status: string;
-  detail: string;
+const POLL_MS = 200;
+
+/** The optional settings of `LauncherDeps`, with their defaults applied once. */
+interface Settings {
+  sleep: (ms: number) => Promise<void>;
+  stopGraceMs: number;
+  startTimeoutMs: number;
+  logDays: number;
+  now: () => Date;
 }
 
-const POLL_MS = 200;
+function settingsOf(deps: LauncherDeps): Settings {
+  return {
+    sleep: deps.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))),
+    stopGraceMs: deps.stopGraceMs ?? 15_000,
+    startTimeoutMs: deps.startTimeoutMs ?? 120_000,
+    logDays: deps.logDays ?? DEFAULT_LOG_DAYS,
+    now: deps.now ?? (() => new Date()),
+  };
+}
+
+function psCommand(pid: number): string | undefined {
+  try {
+    return execFileSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8" }).trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** The link the human bookmarks: Chromium-based browsers send `*.localhost` to this machine. */
 export function linkFor(port: number): string {
@@ -57,6 +87,7 @@ function archiveDir(deps: LauncherDeps): string {
   return join(deps.recordsDir, "logs");
 }
 
+/** Whether the process exists. */
 function isAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -66,13 +97,31 @@ function isAlive(pid: number): boolean {
   }
 }
 
-/** The PID the records name, if its process is still there; an outdated file is removed quietly. */
-function livePid(deps: LauncherDeps): { pid: number; startedAt: number } | undefined {
+/** Whether any process of the group led by `pid` exists (the `tsx` wrapper's `node` child may outlive it). */
+function groupAlive(pid: number): boolean {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/** Whether the process is our server: it exists and its command line holds the server's entry script (PIDs get recycled). */
+function isOurServer(deps: LauncherDeps, pid: number): boolean {
+  if (!isAlive(pid)) return false;
+  const entry = deps.server.entry ?? deps.server.args[deps.server.args.length - 1];
+  if (entry === undefined) return false;
+  return (deps.readCommand ?? psCommand)(pid)?.includes(entry) ?? false;
+}
+
+/** The server the records name, if it is still there; an outdated file (also a recycled PID) is removed quietly. */
+function runningRecord(deps: LauncherDeps): { pid: number; startedAt: number } | undefined {
   const file = pidFile(deps);
   if (!existsSync(file)) return undefined;
   const [first, second] = readFileSync(file, "utf8").trim().split("\n");
   const pid = Number(first);
-  if (Number.isInteger(pid) && pid > 0 && isAlive(pid)) {
+  if (Number.isInteger(pid) && pid > 0 && isOurServer(deps, pid)) {
     // An older one-line file has no start time: its modification time stands in.
     const startedAt = Number(second) > 0 ? Number(second) : statSync(file).mtimeMs;
     return { pid, startedAt };
@@ -82,15 +131,20 @@ function livePid(deps: LauncherDeps): { pid: number; startedAt: number } | undef
 }
 
 /** The tools the health route reports, or undefined when the port does not answer like Forgequor. */
-async function readHealth(port: number): Promise<ToolLine[] | undefined> {
+async function readTools(port: number): Promise<ToolReport[] | undefined> {
   try {
     const res = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(2000) });
     if (!res.ok) return undefined;
     const body = (await res.json()) as { tools?: unknown };
-    return Array.isArray(body.tools) ? (body.tools as ToolLine[]) : undefined;
+    return Array.isArray(body.tools) ? (body.tools as ToolReport[]) : undefined;
   } catch {
     return undefined;
   }
+}
+
+/** What to say when something answers on the port that `forgequor start` did not start. */
+function foreignMessage(deps: LauncherDeps, then: string): string {
+  return `A Forgequor not started by \`forgequor start\` (for example \`npm start\` in a terminal) answers on ${linkFor(deps.port)}. ${then}`;
 }
 
 /** Whether something accepts a TCP connection on the port. */
@@ -115,7 +169,7 @@ function logTail(deps: LauncherDeps): string[] {
   }
 }
 
-function showTools(deps: LauncherDeps, tools: ToolLine[]): void {
+function showTools(deps: LauncherDeps, tools: ToolReport[]): void {
   for (const t of tools) deps.out(`${t.status === "ok" ? "\u2713" : "\u2717"} ${t.tool}: ${t.detail}`);
 }
 
@@ -137,21 +191,21 @@ function formatUptime(ms: number): string {
 }
 
 /** SIGTERM to the group, SIGKILL after the grace; true when the kill was needed. */
-async function stopGroup(pid: number, graceMs: number, sleep: (ms: number) => Promise<void>): Promise<boolean> {
+async function stopGroup(pid: number, { stopGraceMs: graceMs, sleep }: Settings): Promise<boolean> {
   try {
     process.kill(-pid, "SIGTERM");
   } catch {
     /* the group is already gone */
   }
   const deadline = Date.now() + graceMs;
-  while (isAlive(pid)) {
+  while (groupAlive(pid)) {
     if (Date.now() >= deadline) {
       try {
         process.kill(-pid, "SIGKILL");
       } catch {
         /* gone meanwhile */
       }
-      while (isAlive(pid)) await sleep(POLL_MS);
+      while (groupAlive(pid)) await sleep(POLL_MS);
       return true;
     }
     await sleep(POLL_MS);
@@ -159,20 +213,19 @@ async function stopGroup(pid: number, graceMs: number, sleep: (ms: number) => Pr
   return false;
 }
 
-async function start(deps: LauncherDeps, sleep: (ms: number) => Promise<void>): Promise<number> {
-  const running = livePid(deps);
-  if (running !== undefined) {
-    if (await readHealth(deps.port)) {
+async function start(deps: LauncherDeps, cfg: Settings): Promise<number> {
+  const { sleep } = cfg;
+  const record = runningRecord(deps);
+  if (record !== undefined) {
+    if (await readTools(deps.port)) {
       deps.out(`Forgequor is already running: ${linkFor(deps.port)}`);
       return 0;
     }
-    deps.out(`Forgequor (pid ${running.pid}) is running but does not answer on port ${deps.port}. Run \`forgequor stop\` first.`);
+    deps.out(`Forgequor (pid ${record.pid}) is running but does not answer on port ${deps.port}. Run \`forgequor stop\` first.`);
     return 1;
   }
-  if (await readHealth(deps.port)) {
-    deps.out(
-      `A Forgequor started outside \`forgequor start\` (for example \`npm start\` in a terminal) already answers on port ${deps.port}: ${linkFor(deps.port)}. Stop it where it runs, then start again.`,
-    );
+  if (await readTools(deps.port)) {
+    deps.out(foreignMessage(deps, "Stop it where it runs, then start again."));
     return 1;
   }
   if (await portHeld(deps.port)) {
@@ -181,12 +234,16 @@ async function start(deps: LauncherDeps, sleep: (ms: number) => Promise<void>): 
   }
 
   mkdirSync(deps.recordsDir, { recursive: true });
-  archiveLog({ logFile: logFile(deps), archiveDir: archiveDir(deps), keepDays: deps.logDays ?? DEFAULT_LOG_DAYS, now: (deps.now ?? (() => new Date()))() });
+  try {
+    archiveLog({ logFile: logFile(deps), archiveDir: archiveDir(deps), keepDays: cfg.logDays, now: cfg.now() });
+  } catch (e) {
+    deps.out(`Warning: could not archive the log (${(e as Error).message}); starting anyway.`);
+  }
   const log = openSync(logFile(deps), "a");
   const child = spawn(deps.server.command, deps.server.args, {
     cwd: deps.server.cwd,
-    // The server archives the log itself every day: it is told where the log and the archives are.
-    env: { ...(deps.server.env ?? process.env), FORGEQUOR_LOG_FILE: logFile(deps), FORGEQUOR_LOG_ARCHIVE_DIR: archiveDir(deps) },
+    // The server archives the log itself at each midnight: it is told where the log is (the archives are next to it).
+    env: { ...(deps.server.env ?? process.env), FORGEQUOR_LOG_FILE: logFile(deps) },
     detached: true,
     stdio: ["ignore", log, log],
   });
@@ -210,38 +267,36 @@ async function start(deps: LauncherDeps, sleep: (ms: number) => Promise<void>): 
     for (const l of logTail(deps)) deps.out(`  ${l}`);
     return 1;
   };
-  const deadline = Date.now() + (deps.startTimeoutMs ?? 120_000);
+  const deadline = Date.now() + cfg.startTimeoutMs;
   while (Date.now() < deadline) {
-    const tools = await readHealth(deps.port);
+    const tools = await readTools(deps.port);
     if (tools) {
       deps.out(`Forgequor is running: ${linkFor(deps.port)}`);
       showTools(deps, tools);
       await showBranch(deps);
       return 0;
     }
-    if (spawnError || !isAlive(pid)) return fail("Forgequor stopped while starting.");
+    if (spawnError || !groupAlive(pid)) return fail("Forgequor stopped while starting.");
     await sleep(POLL_MS);
   }
-  await stopGroup(pid, deps.stopGraceMs ?? 15_000, sleep);
+  await stopGroup(pid, cfg);
   return fail("Forgequor did not answer in time and was stopped.");
 }
 
-async function stop(deps: LauncherDeps, sleep: (ms: number) => Promise<void>): Promise<number> {
-  const running = livePid(deps);
-  if (running === undefined) {
-    if (await readHealth(deps.port)) {
-      deps.out(
-        `A Forgequor not started by \`forgequor start\` answers on ${linkFor(deps.port)}. It is not stopped from here: stop it where it runs (for example Ctrl+C in its terminal).`,
-      );
+async function stop(deps: LauncherDeps, cfg: Settings): Promise<number> {
+  const record = runningRecord(deps);
+  if (record === undefined) {
+    if (await readTools(deps.port)) {
+      deps.out(foreignMessage(deps, "It is not stopped from here: stop it where it runs (for example Ctrl+C in its terminal)."));
       return 1;
     }
     deps.out("Forgequor is not running.");
     return 0;
   }
-  const forced = await stopGroup(running.pid, deps.stopGraceMs ?? 15_000, sleep);
+  const forced = await stopGroup(record.pid, cfg);
   rmSync(pidFile(deps), { force: true });
   if (forced) {
-    deps.out(`Forgequor (pid ${running.pid}) did not exit in time and was killed. Warning: Agents or Checks may have survived.`);
+    deps.out(`Forgequor (pid ${record.pid}) did not exit in time and was killed. Warning: Agents or Checks may have survived.`);
   } else {
     deps.out("Forgequor stopped. Runs that were running restart their Step at the next start.");
   }
@@ -249,33 +304,31 @@ async function stop(deps: LauncherDeps, sleep: (ms: number) => Promise<void>): P
 }
 
 async function status(deps: LauncherDeps): Promise<number> {
-  const running = livePid(deps);
-  const tools = await readHealth(deps.port);
-  if (running !== undefined && tools) {
+  const record = runningRecord(deps);
+  const tools = await readTools(deps.port);
+  if (record !== undefined && tools) {
     deps.out(`Forgequor is running: ${linkFor(deps.port)}`);
-    deps.out(`pid ${running.pid}, ${formatUptime(Date.now() - running.startedAt)}`);
+    deps.out(`pid ${record.pid}, ${formatUptime(Date.now() - record.startedAt)}`);
     showTools(deps, tools);
     await showBranch(deps);
     return 0;
   }
-  if (running === undefined && tools) {
-    deps.out(
-      `A Forgequor not started by \`forgequor start\` answers on ${linkFor(deps.port)}. Stop it where it runs (for example Ctrl+C in its terminal).`,
-    );
+  if (record === undefined && tools) {
+    deps.out(foreignMessage(deps, "Stop it where it runs (for example Ctrl+C in its terminal)."));
     return 1;
   }
   deps.out("Forgequor is not running.");
   return 1;
 }
 
-async function restart(deps: LauncherDeps, sleep: (ms: number) => Promise<void>): Promise<number> {
-  const stopped = await stop(deps, sleep);
+async function restart(deps: LauncherDeps, cfg: Settings): Promise<number> {
+  const stopped = await stop(deps, cfg);
   if (stopped !== 0) return stopped;
-  return start(deps, sleep);
+  return start(deps, cfg);
 }
 
 /** Prints the log, then each line appended to it, until the signal aborts. A shrinking file restarts from its top. */
-async function logs(deps: LauncherDeps, sleep: (ms: number) => Promise<void>): Promise<number> {
+async function logs(deps: LauncherDeps, { sleep }: Settings): Promise<number> {
   const file = logFile(deps);
   if (!existsSync(file)) {
     deps.out(`No log yet: ${file} appears once Forgequor has been started with \`forgequor start\`.`);
@@ -309,8 +362,8 @@ async function logs(deps: LauncherDeps, sleep: (ms: number) => Promise<void>): P
 }
 
 async function open(deps: LauncherDeps): Promise<number> {
-  const running = livePid(deps) !== undefined || (await readHealth(deps.port)) !== undefined;
-  if (!running) deps.out("Warning: Forgequor is not running. `forgequor start` starts it.");
+  const isRunning = runningRecord(deps) !== undefined || (await readTools(deps.port)) !== undefined;
+  if (!isRunning) deps.out("Warning: Forgequor is not running. `forgequor start` starts it.");
   await deps.openUrl(linkFor(deps.port));
   return 0;
 }
@@ -332,18 +385,18 @@ function showHelp(deps: LauncherDeps): void {
 
 /** Runs one `forgequor` subcommand; returns the exit code. */
 export async function runLauncher(args: string[], deps: LauncherDeps): Promise<number> {
-  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const cfg = settingsOf(deps);
   switch (args[0]) {
     case "start":
-      return start(deps, sleep);
+      return start(deps, cfg);
     case "stop":
-      return stop(deps, sleep);
+      return stop(deps, cfg);
     case "restart":
-      return restart(deps, sleep);
+      return restart(deps, cfg);
     case "status":
       return status(deps);
     case "logs":
-      return logs(deps, sleep);
+      return logs(deps, cfg);
     case "open":
       return open(deps);
     case undefined:

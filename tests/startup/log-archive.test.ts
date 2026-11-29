@@ -1,14 +1,20 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { archiveLog, parseLogDays } from "../../src/startup/log-archive.js";
+import { archiveLog, msUntilNextMidnight, parseLogDays } from "../../src/startup/log-archive.js";
 
 let dir: string;
 let logFile: string;
 let archiveDir: string;
 const now = new Date(2026, 10, 29, 10, 0, 0);
 const archive = (keepDays = 14, at = now) => archiveLog({ logFile, archiveDir, keepDays, now: at });
+
+/** Writes the log as if its last line was written at `at`. */
+function writeLog(text: string, at: Date = now): void {
+  writeFileSync(logFile, text);
+  utimesSync(logFile, at, at);
+}
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "forgequor-logarchive-"));
@@ -18,19 +24,25 @@ beforeEach(() => {
 
 describe("archiveLog", () => {
   it("copies the log to the day's file and empties it", () => {
-    writeFileSync(logFile, "line 1\nline 2\n");
+    writeLog("line 1\nline 2\n");
     archive();
     expect(readFileSync(join(archiveDir, "forgequor-2026-11-29.log"), "utf8")).toBe("line 1\nline 2\n");
     expect(readFileSync(logFile, "utf8")).toBe("");
   });
 
   it("appends when the day is archived twice", () => {
-    writeFileSync(logFile, "first\n");
+    writeLog("first\n");
     archive();
-    writeFileSync(logFile, "second\n");
+    writeLog("second\n", new Date(2026, 10, 29, 22, 0, 0));
     archive(14, new Date(2026, 10, 29, 23, 0, 0));
     expect(readdirSync(archiveDir)).toEqual(["forgequor-2026-11-29.log"]);
     expect(readFileSync(join(archiveDir, "forgequor-2026-11-29.log"), "utf8")).toBe("first\nsecond\n");
+  });
+
+  it("dates the archive by the log's last write, not by now", () => {
+    writeLog("late\n", new Date(2026, 10, 28, 23, 59, 0));
+    archive(14, new Date(2026, 10, 29, 0, 0, 5));
+    expect(readdirSync(archiveDir)).toEqual(["forgequor-2026-11-28.log"]);
   });
 
   it("creates no archive for an empty or missing log", () => {
@@ -67,5 +79,12 @@ describe("parseLogDays", () => {
 
   it.each(["0", "-3", "abc", "1.5"])("refuses %s", (raw) => {
     expect(() => parseLogDays(raw)).toThrow(/FORGEQUOR_LOG_DAYS/);
+  });
+});
+
+describe("msUntilNextMidnight", () => {
+  it("counts to the next local midnight", () => {
+    expect(msUntilNextMidnight(new Date(2026, 10, 29, 23, 0, 0))).toBe(3_600_000);
+    expect(msUntilNextMidnight(new Date(2026, 10, 29, 0, 0, 0))).toBe(24 * 3_600_000);
   });
 });

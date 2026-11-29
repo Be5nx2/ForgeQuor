@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { appendFileSync, mkdtempSync, existsSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, existsSync, readFileSync, rmSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -34,6 +34,15 @@ async function outsider(mode: string): Promise<void> {
   await new Promise((r) => setTimeout(r, 600));
 }
 
+/** The fake server as the launcher's server, in a mode; `entry` is the script the PID check looks for in the command line. */
+const fake = (mode?: string): LauncherDeps["server"] => ({
+  command: process.execPath,
+  args: [fakeServer, String(port), ...(mode ? [mode] : [])],
+  entry: fakeServer,
+  cwd: records,
+});
+
+const pidOf = () => Number(readFileSync(pidPath(), "utf8").split("\n")[0]);
 const run = (...args: string[]) => runLauncher(args, deps);
 const said = () => lines.join("\n");
 const pidPath = () => join(records, "forgequor.pid");
@@ -43,7 +52,7 @@ beforeEach(async () => {
   port = await freePort();
   lines = [];
   deps = {
-    server: { command: process.execPath, args: [fakeServer, String(port)], cwd: records },
+    server: fake(),
     recordsDir: records,
     port,
     out: (l) => lines.push(l),
@@ -74,6 +83,7 @@ afterEach(() => {
 describe("log archiving at start", () => {
   it("archives the previous log to the day's file, empties it, and tells the server where the log is", async () => {
     writeFileSync(join(records, "forgequor.log"), "old line 1\nold line 2\n");
+    utimesSync(join(records, "forgequor.log"), new Date(2026, 10, 29, 8, 0, 0), new Date(2026, 10, 29, 8, 0, 0));
     const day = new Date(2026, 10, 29, 9, 0, 0);
     deps.now = () => day;
     expect(await run("start")).toBe(0);
@@ -81,6 +91,24 @@ describe("log archiving at start", () => {
     const log = readFileSync(join(records, "forgequor.log"), "utf8");
     expect(log).not.toContain("old line");
     expect(log).toContain(`log file env: ${join(records, "forgequor.log")}`);
+    expect(log).toContain("archive dir env: undefined");
+  });
+
+  it("names the archive after the day the lines were written, not the day of the start", async () => {
+    const log = join(records, "forgequor.log");
+    writeFileSync(log, "yesterday\n");
+    utimesSync(log, new Date(2026, 10, 28, 23, 50, 0), new Date(2026, 10, 28, 23, 50, 0));
+    deps.now = () => new Date(2026, 10, 29, 9, 0, 0);
+    expect(await run("start")).toBe(0);
+    expect(readFileSync(join(records, "logs", "forgequor-2026-11-28.log"), "utf8")).toBe("yesterday\n");
+  });
+
+  it("warns and starts anyway when archiving fails", async () => {
+    writeFileSync(join(records, "forgequor.log"), "old\n");
+    writeFileSync(join(records, "logs"), "not a folder");
+    expect(await run("start")).toBe(0);
+    expect(said()).toMatch(/Warning: could not archive the log/);
+    expect(said()).toContain("Forgequor is running");
   });
 
   it("does not archive when Forgequor is already running", async () => {
@@ -146,6 +174,31 @@ describe("forgequor start, status, stop", () => {
     expect(Number(readFileSync(pidPath(), "utf8").split("\n")[0])).not.toBe(999999);
   });
 
+  it("never stops a live process that is not the server (recycled PID)", async () => {
+    writeFileSync(pidPath(), `${process.pid}\n${Date.now()}\n`);
+    expect(await run("stop")).toBe(0);
+    expect(said()).toContain("not running");
+    expect(existsSync(pidPath())).toBe(false);
+    expect(() => process.kill(process.pid, 0)).not.toThrow();
+
+    writeFileSync(pidPath(), `${process.pid}\n${Date.now()}\n`);
+    expect(await run("status")).toBe(1);
+    expect(existsSync(pidPath())).toBe(false);
+
+    writeFileSync(pidPath(), `${process.pid}\n${Date.now()}\n`);
+    expect(await run("start")).toBe(0);
+    expect(said()).not.toContain("already running");
+    expect(pidOf()).not.toBe(process.pid);
+  });
+
+  it("stop waits until the whole process group is gone", async () => {
+    deps.server = fake("lingering");
+    await run("start");
+    const pid = pidOf();
+    expect(await run("stop")).toBe(0);
+    expect(() => process.kill(-pid, 0)).toThrow();
+  });
+
   it("fails when the server dies while starting", async () => {
     deps.server = { command: process.execPath, args: ["-e", "process.exit(3)"], cwd: records };
     expect(await run("start")).toBe(1);
@@ -186,7 +239,7 @@ describe("forgequor start, status, stop", () => {
   it("refuses to touch a Forgequor it did not start", async () => {
     await outsider("normal");
     expect(await run("start")).toBe(1);
-    expect(said()).toContain("started outside `forgequor start`");
+    expect(said()).toContain("not started by `forgequor start`");
     expect(existsSync(pidPath())).toBe(false);
 
     lines.length = 0;
@@ -212,7 +265,7 @@ describe("forgequor start, status, stop", () => {
   });
 
   it("shows the last 20 log lines when the server exits during start", async () => {
-    deps.server = { command: process.execPath, args: [fakeServer, String(port), "exit"], cwd: records };
+    deps.server = fake("exit");
     expect(await run("start")).toBe(1);
     expect(said()).toContain("logline-25");
     expect(said()).toContain("logline-06");
@@ -221,7 +274,7 @@ describe("forgequor start, status, stop", () => {
   });
 
   it("stops a server that never answers, shows the log, exits 1", async () => {
-    deps.server = { command: process.execPath, args: [fakeServer, String(port), "silent"], cwd: records };
+    deps.server = fake("silent");
     deps.startTimeoutMs = 800;
     expect(await run("start")).toBe(1);
     expect(said()).toContain("did not answer in time");
@@ -230,7 +283,7 @@ describe("forgequor start, status, stop", () => {
   });
 
   it("kills a server that ignores SIGTERM and warns", async () => {
-    deps.server = { command: process.execPath, args: [fakeServer, String(port), "ignoreterm"], cwd: records };
+    deps.server = fake("ignoreterm");
     await run("start");
     const pid = Number(readFileSync(pidPath(), "utf8").split("\n")[0]);
     lines.length = 0;
@@ -245,8 +298,6 @@ const until = async (cond: () => boolean) => {
   for (let i = 0; i < 100 && !cond(); i++) await new Promise((r) => setTimeout(r, 50));
   expect(cond()).toBe(true);
 };
-const pidOf = () => Number(readFileSync(pidPath(), "utf8").split("\n")[0]);
-
 describe("forgequor restart", () => {
   it("restarts a running Forgequor under a new pid", async () => {
     await run("start");

@@ -24,20 +24,29 @@ function archiveName(day: Date): string {
   return `forgequor-${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}.log`;
 }
 
+/** Milliseconds from `now` to the next local midnight (recomputed each time, so a DST change cannot drift it). */
+export function msUntilNextMidnight(now: Date): number {
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() - now.getTime();
+}
+
 /**
- * Copies the log into the day's archive (appending when it exists) then empties it in place, so a server that keeps
- * the file open in append mode goes on writing safely. Then deletes the archives older than `keepDays` days.
+ * Copies the log into the archive of the day its lines were written (its last modification, local time; appending when
+ * it exists) (appending when it exists) then empties it in place, so a server that keeps
+ * the file open in append mode goes on writing safely. Then deletes the archives older than `keepDays` days before `now`.
  */
 export function archiveLog({ logFile, archiveDir, keepDays, now }: ArchiveLogOptions): void {
   let size = 0;
+  let writtenAt = now;
   try {
-    size = statSync(logFile).size;
+    const stat = statSync(logFile);
+    size = stat.size;
+    writtenAt = stat.mtime;
   } catch {
     /* no log yet */
   }
   if (size > 0) {
     mkdirSync(archiveDir, { recursive: true });
-    appendFileSync(join(archiveDir, archiveName(now)), readFileSync(logFile));
+    appendFileSync(join(archiveDir, archiveName(writtenAt)), readFileSync(logFile));
     truncateSync(logFile, 0);
   }
 
