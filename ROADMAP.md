@@ -51,6 +51,10 @@ A Run launched on Autopilot has an Orchestrator (a Seat, Claude Opus by default,
   - Spec: `docs/specs/autopilot.md`; Dogfood Note #6
   - Blocked by: none
   - Acceptance: the Reviewers' instructions and the Orchestrator's final Gate instructions name the criterion explicitly (a unit test must not open a network connection, wait on real time, or write outside a temporary folder; a test that only passes because a remote is missing counts); the Orchestrator rejects with Feedback naming the test when the review evidence shows one, or hands back when unsure; a scripted Orchestrator test where the evidence holds such a test ends in a rejection; the case of Run #9 (a real `git ls-remote` over SSH in `tests/forge/workspace.test.ts`, fixed by hand in #78) is the reference example. A Check that runs the suite with no network is the stronger option, kept in the Icebox with the Verifier Agent.
+- [x] `ap-12` **The Run detail shows when the Orchestrator is deciding**: while the Orchestrator is working on an open Gate, the Run detail and the Runs list say "The Orchestrator is deciding…" instead of "Waiting for you".
+  - Spec: `docs/specs/autopilot.md`
+  - Blocked by: `ap-02`
+  - Acceptance: an open Gate with a running Orchestrator attempt shows "The Orchestrator is deciding…" (with the Autopilot mark) in the header chip, the Gate block and the Step rail; the Runs list "Now" column says the same; the Gate buttons stay available with a note that the human's choice wins; "Waiting for you" sidebar counts are unchanged; derived from existing API data (open Gate + running `orchestrator` attempt on the same Step) in front logic tested with `orchestratorDeciding` and updated `railOf` / `nowOf`; checked in a browser.
 
 ### Polish: Dogfood export of 2026-11-29
 

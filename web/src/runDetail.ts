@@ -3,6 +3,8 @@
 import type { Gate, Iteration, Review, RunDetail, StepAttempt } from "./api.js";
 import { attemptStatus, stepStatus, type Status } from "./status.js";
 
+const ORCHESTRATOR_STEP = "orchestrator";
+
 type Step = RunDetail["steps"][number];
 
 /** How a Step's dot on the rail looks: finished, running, waiting for the human, not started (or skipped), failed. */
@@ -55,6 +57,12 @@ function agentLabel(name: string, solo: boolean): string {
 
 const openGates = (run: RunDetail): Gate[] => run.gates.filter((g) => !g.decidedAt);
 
+/** True when a running Orchestrator attempt is working on `gate`'s Step — the Orchestrator is deciding, not the human. */
+export function orchestratorDeciding(gate: Pick<Gate, "stepId" | "decidedAt">, run: { attempts: Pick<StepAttempt, "step" | "stepId" | "status">[] }): boolean {
+  if (gate.decidedAt || !gate.stepId) return false;
+  return run.attempts.some((a) => a.step === ORCHESTRATOR_STEP && a.status === "running" && a.stepId === gate.stepId);
+}
+
 /** The attempts that belong to a Step (a Run from before Workflows were frozen has none with a `stepId`: it falls back to the Agent's name). */
 function attemptsOf(run: RunDetail, step: Step, agent?: string): StepAttempt[] {
   return run.attempts.filter((a) => (a.stepId ? a.stepId === step.id : a.step === step.detail) && (!agent || a.step === agent));
@@ -65,14 +73,20 @@ const MARK_OF: Record<Status["kind"], RailMark> = { running: "run", waiting: "wa
 
 /** The Step rail: every Step of the Run in Workflow order; a `review` Step is followed by the Agents that reviewed (its sub-Steps). */
 export function railOf(run: RunDetail): RailItem[] {
-  const waitingFor = new Set(openGates(run).map((g) => g.stepId));
+  const openGateMap = new Map(openGates(run).filter((g) => g.stepId).map((g) => [g.stepId!, g]));
   const solo = run.review === "solo";
   const items: RailItem[] = [];
   for (const step of run.steps) {
     const attempts = attemptsOf(run, step);
     const last = attempts.at(-1);
-    const waiting = waitingFor.has(step.id);
-    const status: Status = waiting ? { kind: "waiting", glyph: "●", label: "Waiting for you" } : stepStatus(step.status);
+    const gate = openGateMap.get(step.id);
+    const waiting = !!gate;
+    const deciding = gate ? orchestratorDeciding(gate, run) : false;
+    const status: Status = deciding
+      ? { kind: "waiting", glyph: "●", label: "The Orchestrator is deciding…" }
+      : waiting
+        ? { kind: "waiting", glyph: "●", label: "Waiting for you" }
+        : stepStatus(step.status);
     const notes = [`Iteration ${step.iteration}`, ...(step.attempts > 1 ? [pass(step.attempts)] : [])];
     items.push({
       key: step.id,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RunDetail } from "../../web/src/api.js";
-import { defaultSelection, itemsUnder, neighbour, railOf, remarksOf, resolveSelection, runnerLabel, stepLabel, stepViewOf } from "../../web/src/runDetail.js";
+import { defaultSelection, itemsUnder, neighbour, orchestratorDeciding, railOf, remarksOf, resolveSelection, runnerLabel, stepLabel, stepViewOf } from "../../web/src/runDetail.js";
 
 type Step = RunDetail["steps"][number];
 const step = (id: string, type: Step["type"], detail: string | null, status: Step["status"], extra: Partial<Step> = {}): Step => ({
@@ -76,6 +76,51 @@ describe("railOf", () => {
 
   it("marks a failed Step", () => {
     expect(railOf(run({ steps: [step("dev", "agent", "developer", "failed")] }))[0]!.mark).toBe("bad");
+  });
+
+  it("marks 'The Orchestrator is deciding…' when a running orchestrator attempt exists for the gate's Step", () => {
+    const r = run({ gates: [gate("review", "review")], attempts: [attempt("review", "orchestrator", "claude", "running")] });
+    const rail = railOf(r);
+    expect(rail[1]!.mark).toBe("wait");
+    expect(rail[1]!.status.label).toBe("The Orchestrator is deciding…");
+  });
+
+  it("still marks 'Waiting for you' when no orchestrator attempt is running for the gate", () => {
+    const r = run({ gates: [gate("review", "review")] });
+    expect(railOf(r)[1]!.status.label).toBe("Waiting for you");
+  });
+
+  it("marks 'Waiting for you' when the orchestrator attempt is not running (e.g. succeeded)", () => {
+    const r = run({ gates: [gate("review", "review")], attempts: [attempt("review", "orchestrator", "claude", "succeeded")] });
+    expect(railOf(r)[1]!.status.label).toBe("Waiting for you");
+  });
+});
+
+describe("orchestratorDeciding", () => {
+  it("is true when a running orchestrator attempt exists for the open gate's Step", () => {
+    const r = run({ gates: [gate("final", "final")], attempts: [attempt("final", "orchestrator", "claude", "running")] });
+    expect(orchestratorDeciding(r.gates[0]!, r)).toBe(true);
+  });
+
+  it("is false when no orchestrator attempt is running for the gate", () => {
+    const r = run({ gates: [gate("final", "final")] });
+    expect(orchestratorDeciding(r.gates[0]!, r)).toBe(false);
+  });
+
+  it("is false when the orchestrator attempt for the gate succeeded", () => {
+    const r = run({ gates: [gate("final", "final")], attempts: [attempt("final", "orchestrator", "claude", "succeeded")] });
+    expect(orchestratorDeciding(r.gates[0]!, r)).toBe(false);
+  });
+
+  it("is false when the gate has no stepId (old Run)", () => {
+    const r = run({ gates: [gate(null, "final")], attempts: [attempt("dev", "orchestrator", "claude", "running")] });
+    expect(orchestratorDeciding(r.gates[0]!, r)).toBe(false);
+  });
+
+  it("is false when the gate is already decided", () => {
+    const decided = { ...gate("final", "final"), decidedAt: "2026-01-01T12:00:00Z", decision: "approve" as const };
+    const r = run({ gates: [decided], attempts: [attempt("final", "orchestrator", "claude", "running")] });
+    expect(orchestratorDeciding(r.gates[0]!, r)).toBe(false);
   });
 });
 
