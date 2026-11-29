@@ -5,6 +5,7 @@ import { getJson, postJson, type Project, type RunDetail, type RunNote } from ".
 import { chatOf } from "../conversation";
 import { liveEvents } from "../liveEvents";
 import { approveAllOf, draftsFor, gateSummary, isComplete, verdictsOf, waitingKey, type VerdictDraft, type VerdictDrafts } from "../assetGate";
+import { accumulate, groupThinking, type LiveKind } from "../liveEventsGrouping";
 import { autopilotMeta, canTakeOver, handBackText, signature } from "../autopilot";
 import { gateTitle, railOf, runnerLabel, resolveSelection, stepViewOf } from "../runDetail";
 import AssetGallery from "../components/AssetGallery.vue";
@@ -91,10 +92,10 @@ const stepName = (stepId: string | null) => rail.value.find((r) => r.key === ste
 /** The Step labelled in the Gate bar's link: shown only when it is not the Step in view. */
 const gateElsewhere = (stepId: string | null) => (stepId && stepId !== selected.value && rail.value.some((r) => r.key === stepId) ? stepId : null);
 
-/** The running Step's latest events, newest last. */
-const live = ref<{ attemptId: number; kind: "text" | "tool" | "other"; summary: string; at: string }[]>([]);
+/** The running Step's latest events, newest last. Thinking events are uncapped; real events are capped at LIVE_LINES. */
+const live = ref<{ attemptId: number; kind: LiveKind; summary: string; at: string }[]>([]);
 const LIVE_LINES = 100;
-const liveNow = computed(() => live.value.filter((l) => l.attemptId === view.value?.running?.id));
+const liveNow = computed(() => groupThinking(live.value.filter((l) => l.attemptId === view.value?.running?.id)));
 /** For an `assets` Run: how far the batch is, and the Asset the Artist is drawing now. */
 const DRAWN = ["waiting", "approved"];
 const drawnCount = computed(() => run.value?.assets.filter((a) => DRAWN.includes(a.status)).length ?? 0);
@@ -131,7 +132,7 @@ onMounted(() => {
   stopFollowing = liveEvents.follow((u) => {
     if (u.type === "quota" || u.runId !== props.id) return;
     if (u.type === "changed") return void load();
-    live.value = [...live.value, { attemptId: u.attemptId, kind: u.kind, summary: u.summary, at: new Date().toLocaleTimeString() }].slice(-LIVE_LINES);
+    live.value = accumulate(live.value, { attemptId: u.attemptId, kind: u.kind, summary: u.summary, at: new Date().toLocaleTimeString() }, LIVE_LINES);
   }, load);
 });
 onUnmounted(() => stopFollowing?.());
@@ -289,7 +290,7 @@ onUnmounted(() => stopFollowing?.());
           <h2>Live events</h2>
           <div class="log" role="log" aria-live="polite" aria-label="Live progress">
             <div v-if="!liveNow.length" class="muted">Waiting for the Agent's first event…</div>
-            <div v-for="(l, i) in liveNow" :key="i"><span class="t">{{ l.at }}</span> <span class="kind">{{ l.kind }}</span> {{ l.summary }}</div>
+            <div v-for="(l, i) in liveNow" :key="i"><span class="t">{{ l.at }}</span> <span class="kind">{{ l.kind }}</span> {{ l.summary }}<span v-if="l.count !== undefined" class="muted"> ×{{ l.count }}</span></div>
           </div>
         </div>
 

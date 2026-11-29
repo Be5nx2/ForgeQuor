@@ -340,7 +340,7 @@ export interface QuotaStatus {
 
 /** What a subscriber hears about live: a Step's progress, that a Run changed (state, Steps, Checks, Gates, pull request), or a new Quota Reading. */
 export type RunUpdate =
-  | { type: "progress"; runId: number; attemptId: number; kind: "text" | "tool" | "other"; summary: string }
+  | { type: "progress"; runId: number; attemptId: number; kind: "text" | "tool" | "other" | "thinking"; summary: string }
   | { type: "changed"; runId: number }
   | { type: "quota"; vendor: QuotaVendor; reading: QuotaReading };
 

@@ -191,6 +191,15 @@ export interface Orchestrator {
   cancelRun(runId: number): void;
 }
 
+function thinkingKind(raw: string): "thinking" | undefined {
+  try {
+    const msg = JSON.parse(raw);
+    return msg?.type === "system" && msg?.subtype === "thinking_tokens" ? "thinking" : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   const { pool } = deps;
   const working = new Map<number, { runId: number; abort: AbortController }>();
@@ -300,7 +309,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         { instructions: INSTRUCTIONS, prompt, cwd: row.worktree_path, model: seat.model, effort: seat.effort, readonly: true, session, signal: abort.signal, ...(images.length ? { images } : {}) },
         (e) => {
           if (e.raw) log.push(e.raw);
-          deps.emit({ type: "progress", runId: Number(row.run_id), attemptId, kind: e.kind, summary: e.summary });
+          const kind = thinkingKind(e.raw) ?? e.kind;
+          deps.emit({ type: "progress", runId: Number(row.run_id), attemptId, kind, summary: e.summary });
         },
       );
     } finally {
