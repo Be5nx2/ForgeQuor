@@ -4,6 +4,9 @@ All notable changes to Forgequor. Format: [Keep a Changelog](https://keepachange
 
 ## [Unreleased]
 
+### Fixed
+- Thinking events collapse into one "thinking… ×N" line in Live events (time and count update in place); they no longer count against the 100-line cap and no longer push real events out (pol-06).
+
 ### Added
 - A favicon drawn from the emblem (the orchestration ring and its agents in blue, the cube in gold and orange above the anvil), so the Forgequor tab and its bookmark are recognisable (cli-04).
 - Logs archived by day: `forgequor start` copies the log to `~/.forgequor/logs/forgequor-YYYY-MM-DD.log` (appending within a day) and empties it before starting the server, which repeats it at each local midnight when started that way (an archive is dated by the log's last write); archives older than `FORGEQUOR_LOG_DAYS` days (default 14, a bad value refused at startup) are deleted; `npm start` archives nothing (cli-05).

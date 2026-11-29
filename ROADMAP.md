@@ -60,7 +60,7 @@ Small display fixes from Dogfood Notes #4, #5 and #8 (triaged 2026-11-29). `pol-
   - Spec: none; Dogfood Note #8
   - Blocked by: none
   - Acceptance: the Status filter starts on "new" when the Inbox opens; the human can still pick any status, including all; the empty state for "new" says there is nothing left to triage; the sidebar count is unchanged; front logic tested, checked in a browser.
-- [ ] `pol-06` **Thinking shows as one line in Live events**: while an Agent thinks, Live events show one "thinking…" line with its token count updated in place, instead of a line per update.
+- [x] `pol-06` **Thinking shows as one line in Live events**: while an Agent thinks, Live events show one "thinking…" line with its token count updated in place, instead of a line per update.
   - Spec: none; Dogfood Note #4
   - Blocked by: none
   - Acceptance: consecutive thinking-token events of a Claude Step (today `other` events summarised `system thinking_tokens`) collapse into one line that updates its count and time; the next text or tool event starts a new line; they no longer push real events out of the capped Live events list; the stored attempt log is unchanged; the grouping lives in a tested front logic module; checked in a browser on a real Step.
