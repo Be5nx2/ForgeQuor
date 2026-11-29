@@ -47,6 +47,27 @@ A Run launched on Autopilot has an Orchestrator (a Seat, Claude Opus by default,
   - Spec: `docs/specs/autopilot.md`
   - Blocked by: `ap-07`
   - Acceptance: a small Forgequor roadmap item is run on Autopilot, its pull request merged by the human, with a short note of what the Orchestrator got wrong or asked for.
+- [ ] `ap-09` **Tests that leave their sandbox are caught before the final Gate**: a test reaching the network, the real clock or the disk outside a temporary folder is flagged by the Reviewers and blocks the Orchestrator's approval.
+  - Spec: `docs/specs/autopilot.md`; Dogfood Note #6
+  - Blocked by: none
+  - Acceptance: the Reviewers' instructions and the Orchestrator's final Gate instructions name the criterion explicitly (a unit test must not open a network connection, wait on real time, or write outside a temporary folder; a test that only passes because a remote is missing counts); the Orchestrator rejects with Feedback naming the test when the review evidence shows one, or hands back when unsure; a scripted Orchestrator test where the evidence holds such a test ends in a rejection; the case of Run #9 (a real `git ls-remote` over SSH in `tests/forge/workspace.test.ts`, fixed by hand in #78) is the reference example. A Check that runs the suite with no network is the stronger option, kept in the Icebox with the Verifier Agent.
+
+### Polish: Dogfood export of 2026-11-29
+
+Small display fixes from Dogfood Notes #4, #5 and #8 (triaged 2026-11-29). `pol-05` and `pol-06` are meant as first Autopilot Runs on Forgequor (`ap-08`).
+
+- [ ] `pol-05` **Dogfood Inbox opens on new Notes**: opening the Dogfood Inbox shows the Notes still to triage, not all of them.
+  - Spec: none; Dogfood Note #8
+  - Blocked by: none
+  - Acceptance: the Status filter starts on "new" when the Inbox opens; the human can still pick any status, including all; the empty state for "new" says there is nothing left to triage; the sidebar count is unchanged; front logic tested, checked in a browser.
+- [ ] `pol-06` **Thinking shows as one line in Live events**: while an Agent thinks, Live events show one "thinking…" line with its token count updated in place, instead of a line per update.
+  - Spec: none; Dogfood Note #4
+  - Blocked by: none
+  - Acceptance: consecutive thinking-token events of a Claude Step (today `other` events summarised `system thinking_tokens`) collapse into one line that updates its count and time; the next text or tool event starts a new line; they no longer push real events out of the capped Live events list; the stored attempt log is unchanged; the grouping lives in a tested front logic module; checked in a browser on a real Step.
+- [ ] `pol-07` **Agent output shown formatted**: in the Run detail, what an Agent wrote is shown as Markdown or as indented JSON when it is one, and as plain text otherwise.
+  - Spec: none; Dogfood Note #5
+  - Blocked by: none
+  - Acceptance: one detection rule (valid JSON → indented and highlighted, otherwise Markdown, plain text only for terminal output) in a tested front logic module; applied to Step attempt summaries, Reviewers' Remarks, Feedback and Gate evidence that is not already Markdown; Check output and errors stay as plain text; no HTML from an Agent is ever rendered unescaped (the existing Markdown component's rules); checked in a browser on a Run with a spec, a review and a Check.
 
 ## Icebox
 
@@ -72,6 +93,8 @@ A Run launched on Autopilot has an Orchestrator (a Seat, Claude Opus by default,
 - Tileset atlas: an Asset Request for N tiles delivered as one atlas image (Godot TileSet), instead of one file per tile (M2 grilling).
 - Produce a Run's Asset Requests in parallel instead of one after the other (image generation burns Quota 3-5x faster, so sequential first).
 - Animated preview of an Animation Strip in the gallery (frames played in a loop, larger than the 4x a 64 px strip gets today), to judge the motion (real strip test, m2-07).
+- Optional first names for the Seats ("Ada, Developer") on the Team page and wherever an Agent is named (Dogfood Note #7, idea, 2026-11-29); needs a field per Seat and a choice of where the name shows.
+- A Check that runs the test suite with no network, so a test reaching out fails by itself (alternative to `ap-09`, with the Verifier Agent).
 
 - M2 review follow-ups (2026-11-27), small, fixed in `m3-00b`:
   - the `assets` Review Brief omits palette warnings (spec story 46);
