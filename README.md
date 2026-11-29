@@ -45,6 +45,24 @@ Stop it with Ctrl+C. PostgreSQL keeps running in the background. To stop it:
 docker compose down
 ```
 
+### Run Forgequor in the background
+
+Install the command once, from the checkout:
+
+```bash
+npm link
+```
+
+Then, from any folder:
+
+```bash
+forgequor start    # starts Forgequor in the background and prints http://forgequor.localhost:4170
+forgequor status   # running (exit 0) or not (exit 1)
+forgequor stop     # stops it, Agents included
+```
+
+The server's output goes to `~/.forgequor/forgequor.log`. Runs that were running restart their Step at the next start. `npm start` still works, in the foreground.
+
 ### Try a Run
 
 1. **Projects**: register a local git repository that has a GitHub remote. Its owner/name and default branch are read for you.
