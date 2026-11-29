@@ -7,6 +7,7 @@ import { liveEvents } from "../liveEvents";
 import { approveAllOf, draftsFor, gateSummary, isComplete, verdictsOf, waitingKey, type VerdictDraft, type VerdictDrafts } from "../assetGate";
 import { accumulate, groupThinking, type LiveKind } from "../liveEventsGrouping";
 import { autopilotMeta, canTakeOver, handBackText, signature } from "../autopilot";
+import { classifySummary, indentedIfJson } from "../attemptSummary";
 import { gateTitle, railOf, runnerLabel, resolveSelection, stepViewOf } from "../runDetail";
 import AssetGallery from "../components/AssetGallery.vue";
 import ConversationReply from "../components/ConversationReply.vue";
@@ -303,7 +304,10 @@ onUnmounted(() => stopFollowing?.());
               <StatusChip :status="attemptStatus(a.status)" />
               <div class="muted">{{ time(a.startedAt) }}<span v-if="a.endedAt"> → {{ time(a.endedAt) }}</span></div>
               <pre v-if="a.error">{{ a.error }}</pre>
-              <pre v-else-if="a.summary">{{ a.summary }}</pre>
+              <template v-else-if="a.summary">
+                <pre v-if="classifySummary(a.summary).kind === 'json'">{{ indentedIfJson(a.summary) }}</pre>
+                <Markdown v-else :text="a.summary" />
+              </template>
             </li>
           </ul>
         </div>
