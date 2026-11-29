@@ -361,6 +361,65 @@ describe("a bugfix Run on Autopilot", () => {
   });
 });
 
+describe("Orchestrator scope check with Directives", () => {
+  it("includes the touched files and scope instruction at a final Gate with non-empty Directives", async () => {
+    const p = await project();
+    claude.use(
+      withOrchestrator((step: StepRequest): StepResult | void => {
+        if (step.instructions.includes("You are the Reviewer")) return { status: "succeeded", summary: "Summary: It fixes the bug.\n\nFindings:\n- None.\n\nDoubts: None.\n\nVerdict: pass" };
+        writeFileSync(join(step.cwd, "fix.txt"), `fix\n`);
+        writeFileSync(join(step.cwd, ".forgequor", "review-brief.md"), "What the Developer did.\n");
+      }, [approve()]),
+    );
+
+    await autopilotRun(p, { enabled: true, directives: "Display only: do not change what the Runner emits or what is stored." });
+
+    const call = orchestratorCalls()[0]!;
+    expect(call.prompt).toContain("fix.txt");
+    expect(call.prompt).toContain("Files this change touches:");
+    // (a) compare files and nature of change against every scope constraint
+    expect(call.prompt).toContain("scope constraint");
+    // (b) reject naming file and Directive
+    expect(call.prompt).toContain("name the file");
+    expect(call.prompt).toContain("Directive");
+    // (c) hand_back when Review Brief justifies
+    expect(call.prompt).toContain("hand_back");
+    // (d) never approve silently
+    expect(call.prompt).toContain("Never approve silently");
+    // (e) reasoning must name each Directive
+    expect(call.prompt).toContain("reasoning must name");
+  });
+
+  it("omits the touched-files block at a final Gate when Directives are empty", async () => {
+    const p = await project();
+    team([approve()]);
+
+    await autopilotRun(p);
+
+    const call = orchestratorCalls()[0]!;
+    expect(call.prompt).not.toContain("Files this change touches:");
+    expect(call.prompt).not.toContain("scope constraint");
+  });
+
+  it("shows (none) when the branch is clean against the base, and still carries the scope instruction", async () => {
+    const p = await project();
+    claude.use(
+      withOrchestrator((step: StepRequest): StepResult | void => {
+        if (step.instructions.includes("You are the Reviewer")) return { status: "succeeded", summary: "Summary: Clean.\n\nFindings:\n- None.\n\nDoubts: None.\n\nVerdict: pass" };
+        // Developer writes only inside .forgequor/ — excluded from git, never committed.
+        writeFileSync(join(step.cwd, ".forgequor", "review-brief.md"), "No changes made.\n");
+      }, [approve()]),
+    );
+
+    await autopilotRun(p, { enabled: true, directives: "Display only: do not change what the Runner emits or what is stored." });
+
+    const call = orchestratorCalls()[0]!;
+    expect(call.prompt).toContain("Files this change touches:");
+    expect(call.prompt).toContain("(none)");
+    expect(call.prompt).toContain("scope constraint");
+  });
+});
+
 describe("launching on Autopilot", () => {
   const refused = async (autopilot: unknown) => {
     const p = await project();

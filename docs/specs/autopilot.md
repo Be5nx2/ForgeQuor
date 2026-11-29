@@ -58,6 +58,7 @@ A second, independent addition: New Run gets a **Base branch** (default: the Pro
 25. As the human, I want it to settle a Consolidator disagreement by choosing a side, with its reasoning, so that two reviewers do not block a Run.
 26. As the human, I want it to approve the final Gate on the Checks, the Reviews and the Review Brief, or reject with Feedback so the Developer redoes the work, so that a Run reaches a pull request without me.
 27. As the human, I want it to answer an Escalation by retrying the failed Step or going back to an earlier one, each with Feedback, so that a stuck Run can recover by itself.
+27a. As the human, I want the Orchestrator to compare the list of files the change touches against the scope constraints in my Directives at a final Gate and at a Consolidator disagreement Gate, and to reject with Feedback naming the file and the Directive it breaks (or hand back when the Review Brief convincingly justifies the deviation), so that a change that violates my declared scope is never silently approved.
 28. As the human, I want it never to abandon a Run, so that closing a pull request and deleting a branch always stays my decision.
 29. As the human, I want it to hand the Gate to me, with its recommendation, when it thinks the Run should be abandoned, so that I decide with its advice.
 

@@ -257,6 +257,16 @@ export function readReviewBrief(worktreePath: string): string | null {
   return text.trim() ? text : null;
 }
 
+/** The files the Run's branch changed against its Base branch (`git diff --name-only` read-only). Returns `[]` on a git error or a clean branch — never throws. */
+export async function changedFilesInRun(worktreePath: string, baseBranch: string): Promise<string[]> {
+  try {
+    const { stdout } = await run("git", ["diff", "--name-only", "-z", `origin/${baseBranch}...HEAD`], { cwd: worktreePath });
+    return stdout.split("\0").filter(Boolean).sort();
+  } catch {
+    return [];
+  }
+}
+
 /** A repository-relative path, tidied: no leading or trailing slash. Throws when it is empty, absolute or climbs out of the repository. */
 export function repositoryPath(value: string): string {
   const path = value.trim().replace(/\/+$/, "");
