@@ -5,6 +5,7 @@ All notable changes to Forgequor. Format: [Keep a Changelog](https://keepachange
 ## [Unreleased]
 
 ### Added
+- `forgequor restart` (stop then start), `logs` (follows the log live, also across a truncation), `open` (the UI in the browser, warning first when Forgequor is not running) and `help` (also `forgequor` alone and an unknown subcommand, exit 1) (cli-03).
 - `forgequor start` prints the tools and the branch (warning off `main`) and refuses, killing nothing, when the port is held by a Forgequor it did not start or by another program; a server that exits or does not answer in 2 minutes shows the last 20 log lines and is stopped; `stop` kills by force after 15 s with a warning and never stops a Forgequor it did not start; `status` shows pid, uptime, link, branch and tools (cli-02).
 - A `forgequor` command (`npm link` once): `forgequor start`, `stop` and `status` run Forgequor in the background from any folder, detached with its log in `~/.forgequor/forgequor.log` and its PID beside it, and print `http://forgequor.localhost:4170`; `stop` ends it with its Agents (cli-01).
 - Tests for `checkTools()` (`tests/startup/preflight.test.ts`): ok / missing / unauthenticated for each of `git`, `gh`, `claude` and `codex`, plus `claude`'s JSON `loggedIn:false` path and unknown-format path; and for `inspectRepository` (`tests/forge/workspace.test.ts`): `git ls-remote` default-branch fallback when `refs/remotes/origin/HEAD` is not set, and refusal with the `git remote set-head origin -a` hint when neither source can answer.

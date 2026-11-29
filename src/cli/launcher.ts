@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { join } from "node:path";
 
@@ -20,6 +20,10 @@ export interface LauncherDeps {
   stopGraceMs?: number;
   /** The branch the checkout is on. */
   readBranch: () => Promise<string> | string;
+  /** Opens a URL in the human's browser (macOS `open <url>`). */
+  openUrl: (url: string) => Promise<void> | void;
+  /** Ends `logs`, which otherwise follows until the process is interrupted. */
+  signal?: AbortSignal;
 }
 
 /** One tool of the health route (same shape as `ToolReport` in the server's preflight). */
@@ -253,6 +257,68 @@ async function status(deps: LauncherDeps): Promise<number> {
   return 1;
 }
 
+async function restart(deps: LauncherDeps, sleep: (ms: number) => Promise<void>): Promise<number> {
+  const stopped = await stop(deps, sleep);
+  if (stopped !== 0) return stopped;
+  return start(deps, sleep);
+}
+
+/** Prints the log, then each line appended to it, until the signal aborts. A shrinking file restarts from its top. */
+async function logs(deps: LauncherDeps, sleep: (ms: number) => Promise<void>): Promise<number> {
+  const file = logFile(deps);
+  if (!existsSync(file)) {
+    deps.out(`No log yet: ${file} appears once Forgequor has been started with \`forgequor start\`.`);
+    return 0;
+  }
+  let position = 0;
+  let partial = "";
+  const fd = openSync(file, "r");
+  try {
+    while (!deps.signal?.aborted) {
+      const size = statSync(file).size;
+      if (size < position) {
+        position = 0;
+        partial = "";
+      }
+      if (size > position) {
+        const buffer = Buffer.alloc(size - position);
+        const read = readSync(fd, buffer, 0, buffer.length, position);
+        position += read;
+        const parts = (partial + buffer.toString("utf8", 0, read)).split("\n");
+        partial = parts.pop() ?? "";
+        for (const line of parts) deps.out(line);
+      } else {
+        await sleep(POLL_MS);
+      }
+    }
+  } finally {
+    closeSync(fd);
+  }
+  return 0;
+}
+
+async function open(deps: LauncherDeps): Promise<number> {
+  const running = livePid(deps) !== undefined || (await readHealth(deps.port)) !== undefined;
+  if (!running) deps.out("Warning: Forgequor is not running. `forgequor start` starts it.");
+  await deps.openUrl(linkFor(deps.port));
+  return 0;
+}
+
+const SUBCOMMANDS: Array<[string, string]> = [
+  ["start", "start Forgequor in the background and print its link"],
+  ["stop", "stop Forgequor and its Agents"],
+  ["restart", "stop then start Forgequor"],
+  ["status", "say whether Forgequor is running (pid, uptime, link, branch, tools)"],
+  ["logs", "follow the log live until Ctrl+C"],
+  ["open", "open the UI in the browser"],
+  ["help", "list these subcommands"],
+];
+
+function showHelp(deps: LauncherDeps): void {
+  deps.out("Usage: forgequor <subcommand>");
+  for (const [name, text] of SUBCOMMANDS) deps.out(`  ${name.padEnd(8)}${text}`);
+}
+
 /** Runs one `forgequor` subcommand; returns the exit code. */
 export async function runLauncher(args: string[], deps: LauncherDeps): Promise<number> {
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
@@ -261,10 +327,21 @@ export async function runLauncher(args: string[], deps: LauncherDeps): Promise<n
       return start(deps, sleep);
     case "stop":
       return stop(deps, sleep);
+    case "restart":
+      return restart(deps, sleep);
     case "status":
       return status(deps);
+    case "logs":
+      return logs(deps, sleep);
+    case "open":
+      return open(deps);
+    case undefined:
+    case "help":
+      showHelp(deps);
+      return 0;
     default:
-      deps.out("Usage: forgequor start | stop | status");
+      deps.out(`Unknown subcommand: ${args[0]}`);
+      showHelp(deps);
       return 1;
   }
 }

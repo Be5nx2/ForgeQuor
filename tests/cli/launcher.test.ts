@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, existsSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,6 +24,7 @@ let port: number;
 let lines: string[];
 let deps: LauncherDeps;
 let branch = "main";
+let opened: string[];
 const outsiders: ChildProcess[] = [];
 
 /** A server started outside the launcher (like `npm start` in a terminal). */
@@ -49,8 +50,12 @@ beforeEach(async () => {
     startTimeoutMs: 10_000,
     stopGraceMs: 600,
     readBranch: () => branch,
+    openUrl: (url) => {
+      opened.push(url);
+    },
   };
   branch = "main";
+  opened = [];
 });
 
 afterEach(() => {
@@ -212,5 +217,98 @@ describe("forgequor start, status, stop", () => {
     expect(said()).toContain("Agents or Checks may have survived");
     expect(existsSync(pidPath())).toBe(false);
     expect(() => process.kill(pid, 0)).toThrow();
+  });
+});
+
+const until = async (cond: () => boolean) => {
+  for (let i = 0; i < 100 && !cond(); i++) await new Promise((r) => setTimeout(r, 50));
+  expect(cond()).toBe(true);
+};
+const pidOf = () => Number(readFileSync(pidPath(), "utf8").split("\n")[0]);
+
+describe("forgequor restart", () => {
+  it("restarts a running Forgequor under a new pid", async () => {
+    await run("start");
+    const before = pidOf();
+    lines.length = 0;
+    expect(await run("restart")).toBe(0);
+    expect(said()).toContain("Forgequor stopped");
+    expect(said()).toContain("Forgequor is running");
+    expect(pidOf()).not.toBe(before);
+    expect(() => process.kill(before, 0)).toThrow();
+    expect(await run("status")).toBe(0);
+  });
+
+  it("just starts when nothing was running", async () => {
+    expect(await run("restart")).toBe(0);
+    expect(await run("status")).toBe(0);
+  });
+
+  it("refuses for a Forgequor it did not start", async () => {
+    await outsider("normal");
+    expect(await run("restart")).toBe(1);
+    expect(said()).toContain("not started by");
+    expect(outsiders[0]?.exitCode).toBeNull();
+  });
+});
+
+describe("forgequor logs", () => {
+  it("says so when there is no log yet", async () => {
+    expect(await run("logs")).toBe(0);
+    expect(said()).toContain("No log yet");
+  });
+
+  it("follows the log, also after it is emptied and refilled, until aborted", async () => {
+    const log = join(records, "forgequor.log");
+    writeFileSync(log, "first\nsecond\n");
+    const abort = new AbortController();
+    deps.signal = abort.signal;
+    const done = run("logs");
+    await until(() => lines.includes("second"));
+    expect(lines).toEqual(["first", "second"]);
+
+    appendFileSync(log, "third\n");
+    await until(() => lines.includes("third"));
+
+    truncateSync(log, 0);
+    await new Promise((r) => setTimeout(r, 400));
+    appendFileSync(log, "fresh\n");
+    await until(() => lines.includes("fresh"));
+    expect(lines).toEqual(["first", "second", "third", "fresh"]);
+
+    abort.abort();
+    expect(await done).toBe(0);
+  });
+});
+
+describe("forgequor open", () => {
+  it("opens the link without a warning when running", async () => {
+    await run("start");
+    lines.length = 0;
+    expect(await run("open")).toBe(0);
+    expect(opened).toEqual([`http://forgequor.localhost:${port}`]);
+    expect(said()).not.toContain("not running");
+  });
+
+  it("warns when not running, then opens anyway", async () => {
+    expect(await run("open")).toBe(0);
+    expect(said()).toContain("not running");
+    expect(said()).toContain("forgequor start");
+    expect(opened).toEqual([`http://forgequor.localhost:${port}`]);
+  });
+});
+
+describe("forgequor help", () => {
+  const names = ["start", "stop", "restart", "status", "logs", "open", "help"];
+
+  it.each([[[]], [["help"]]])("lists every subcommand for %j", async (args) => {
+    expect(await run(...args)).toBe(0);
+    for (const n of names) expect(said()).toMatch(new RegExp(`^\\s+${n}\\s+\\S`, "m"));
+  });
+
+  it("names an unknown subcommand, lists the others, exits 1", async () => {
+    expect(await run("frobnicate")).toBe(1);
+    expect(said()).toContain("Unknown subcommand: frobnicate");
+    for (const n of names) expect(said()).toContain(n);
   });
 });
