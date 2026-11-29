@@ -57,11 +57,11 @@ Then, from any folder:
 
 ```bash
 forgequor start    # starts Forgequor in the background and prints http://forgequor.localhost:4170
-forgequor status   # running (exit 0) or not (exit 1)
+forgequor status   # running (exit 0): pid, uptime, link, branch, tools; or not (exit 1)
 forgequor stop     # stops it, Agents included
 ```
 
-The server's output goes to `~/.forgequor/forgequor.log`. Runs that were running restart their Step at the next start. `npm start` still works, in the foreground.
+`start` prints the state of git, gh, claude and codex and the checkout's branch (with a warning off `main`). It refuses, killing nothing, when the port is held by a Forgequor started another way (for example `npm start`) or by another program (`FORGEQUOR_PORT` in `.env` changes the port), and shows the last log lines when Forgequor does not come up within 2 minutes. `stop` ends Forgequor, by force after 15 seconds (with a warning that Agents may have survived), and never stops a Forgequor it did not start. The server's output goes to `~/.forgequor/forgequor.log`. Runs that were running restart their Step at the next start. `npm start` still works, in the foreground.
 
 ### Try a Run
 

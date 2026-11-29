@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,5 +15,11 @@ const code = await runLauncher(process.argv.slice(2), {
   recordsDir: join(homedir(), ".forgequor"),
   port: Number(process.env.FORGEQUOR_PORT ?? 4170),
   out: (line) => console.log(line),
+  readBranch: () =>
+    new Promise<string>((resolve) =>
+      execFile("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: root }, (err, stdout) =>
+        resolve(err ? "unknown" : stdout.trim()),
+      ),
+    ),
 });
 process.exit(code);
