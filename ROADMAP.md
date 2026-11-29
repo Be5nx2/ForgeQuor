@@ -26,7 +26,7 @@ A `forgequor` command (start, stop, restart, status, logs, open), installed once
   - Spec: `docs/specs/cli.md`
   - Blocked by: `cli-01`
   - Acceptance: `restart` stops then starts (and starts when nothing was running); `logs` follows the current log until interrupted, and says when there is no log yet; `open` opens the link with the system opener, warning first when Forgequor is not running; `forgequor` alone, `help` and an unknown subcommand list the subcommands (exit 0 for the first two, 1 for an unknown one); the README lists every subcommand; launcher tests with the fake server and a recorded opener.
-- [ ] `cli-04` **A favicon drawn from the emblem**: the Forgequor tab and its bookmark are recognisable at a glance.
+- [x] `cli-04` **A favicon drawn from the emblem**: the Forgequor tab and its bookmark are recognisable at a glance.
   - Spec: `docs/specs/cli.md`
   - Blocked by: none
   - Acceptance: a small icon drawn from the emblem (anvil and cube, electric blue and forge orange from `docs/BRAND_IDENTITY.md`, readable at 16 px, no third-party logo) is served with the UI and declared in its page; checked by hand in Brave on the tab and on a bookmark of `http://forgequor.localhost:4170`.

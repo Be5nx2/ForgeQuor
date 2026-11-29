@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- Forgequor emblem, simplified for small sizes: the orchestration ring and its agents (blue), the project cube (gold and orange) above the anvil (steel). -->
+  <rect width="32" height="32" rx="7" fill="#080F19"/>
+  <circle cx="16" cy="15.5" r="12.5" fill="none" stroke="#38BDF8" stroke-width="1.6" stroke-opacity="0.85"/>
+  <circle cx="5.2" cy="9.3" r="2" fill="#A5E4FF"/>
+  <circle cx="26.8" cy="9.3" r="2" fill="#A5E4FF"/>
+  <circle cx="16" cy="3" r="2" fill="#A5E4FF"/>
+  <path d="M16 6.5 L21.5 9.6 L16 12.7 L10.5 9.6 Z" fill="#FFC56B"/>
+  <path d="M10.5 9.6 L16 12.7 L16 19 L10.5 15.9 Z" fill="#FF8C24"/>
+  <path d="M21.5 9.6 L16 12.7 L16 19 L21.5 15.9 Z" fill="#D9711C"/>
+  <path d="M5 20.5 H25 L22.5 23 H19 V25.2 L22 27.5 H10 L13 25.2 V23 H9.5 Z" fill="#94A3B8"/>
+  <path d="M5 20.5 H25" stroke="#FF8C24" stroke-width="1.4" stroke-linecap="round"/>
+</svg>
