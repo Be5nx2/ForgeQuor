@@ -1,10 +1,17 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+function isBareRepo(dir: string): boolean {
+  return existsSync(join(dir, "HEAD")) && existsSync(join(dir, "objects")) && !existsSync(join(dir, ".git"));
+}
+
 export function git(cwd: string, ...args: string[]): string {
-  return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  // When cwd is a bare repo, set GIT_DIR=. so git treats the access as explicit
+  // (required when safe.bareRepository=explicit, introduced in git 2.45+).
+  const env = isBareRepo(cwd) ? { ...process.env, GIT_DIR: "." } : undefined;
+  return execFileSync("git", args, { cwd, encoding: "utf8", ...(env ? { env } : {}) }).trim();
 }
 
 export interface TempRepo {
@@ -82,15 +89,15 @@ export function createRepoWithBareRemote(opts: { remote: string }): { repo: Temp
       git(clone, "push", "-q", "origin", branch);
     },
     createBranch(branch, from = "main") {
-      git(bare, "branch", branch, from);
+      execFileSync("git", ["--git-dir", bare, "branch", branch, from], { encoding: "utf8" });
     },
     setDefaultBranch(branch) {
       try {
-        git(bare, "branch", branch, "main");
+        execFileSync("git", ["--git-dir", bare, "branch", branch, "main"], { encoding: "utf8" });
       } catch {
         // already exists
       }
-      git(bare, "symbolic-ref", "HEAD", `refs/heads/${branch}`);
+      execFileSync("git", ["--git-dir", bare, "symbolic-ref", "HEAD", `refs/heads/${branch}`], { encoding: "utf8" });
     },
     cleanup() {
       for (const p of [bare, ...scratch]) rmSync(p, { recursive: true, force: true });
