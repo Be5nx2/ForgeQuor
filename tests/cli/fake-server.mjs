@@ -6,6 +6,7 @@ import { createServer as tcpServer } from "node:net";
 
 const port = Number(process.argv[2]);
 const mode = process.argv[3] ?? "normal";
+console.log(`log file env: ${process.env.FORGEQUOR_LOG_FILE}`);
 
 if (mode === "exit") {
   for (let i = 1; i <= 25; i++) console.log(`logline-${String(i).padStart(2, "0")}`);

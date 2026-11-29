@@ -30,7 +30,7 @@ A `forgequor` command (start, stop, restart, status, logs, open), installed once
   - Spec: `docs/specs/cli.md`
   - Blocked by: none
   - Acceptance: a small icon drawn from the emblem (anvil and cube, electric blue and forge orange from `docs/BRAND_IDENTITY.md`, readable at 16 px, no third-party logo) is served with the UI and declared in its page; checked by hand in Brave on the tab and on a bookmark of `http://forgequor.localhost:4170`.
-- [ ] `cli-05` **Logs archived and cleaned up**: the log stays short, earlier days are kept by date, and nothing older than 14 days is left on the disk.
+- [x] `cli-05` **Logs archived and cleaned up**: the log stays short, earlier days are kept by date, and nothing older than 14 days is left on the disk.
   - Spec: `docs/specs/cli.md`
   - Blocked by: `cli-01`
   - Acceptance: an archiving module copies the current log to a dated file in `~/.forgequor/logs/` (appending when the day already has one) then empties it, and deletes archives older than `FORGEQUOR_LOG_DAYS` days (default 14, a bad value refused at startup like the other settings); the launcher runs it at each start before the server starts; the launcher tells the server where its log is, and the server runs it every day alongside the Archived Runs purge; a server started by `npm start` (no log file) archives nothing; `FORGEQUOR_LOG_DAYS` is in `.env.example` and the README; tests of the archiving module with a temporary folder and a fixed clock (copy and empty, same day appended, retention, no log file), and a launcher test that a start archives the previous log.

@@ -71,6 +71,27 @@ afterEach(() => {
   rmSync(records, { recursive: true, force: true });
 });
 
+describe("log archiving at start", () => {
+  it("archives the previous log to the day's file, empties it, and tells the server where the log is", async () => {
+    writeFileSync(join(records, "forgequor.log"), "old line 1\nold line 2\n");
+    const day = new Date(2026, 10, 29, 9, 0, 0);
+    deps.now = () => day;
+    expect(await run("start")).toBe(0);
+    expect(readFileSync(join(records, "logs", "forgequor-2026-11-29.log"), "utf8")).toBe("old line 1\nold line 2\n");
+    const log = readFileSync(join(records, "forgequor.log"), "utf8");
+    expect(log).not.toContain("old line");
+    expect(log).toContain(`log file env: ${join(records, "forgequor.log")}`);
+  });
+
+  it("does not archive when Forgequor is already running", async () => {
+    expect(await run("start")).toBe(0);
+    writeFileSync(join(records, "forgequor.log"), "kept\n", { flag: "a" });
+    expect(await run("start")).toBe(0);
+    expect(readFileSync(join(records, "forgequor.log"), "utf8")).toContain("kept");
+    expect(existsSync(join(records, "logs"))).toBe(false);
+  });
+});
+
 describe("forgequor start, status, stop", () => {
   it("starts in the background, reports it, and stops it", async () => {
     expect(await run("status")).toBe(1);

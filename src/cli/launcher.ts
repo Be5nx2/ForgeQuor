@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { join } from "node:path";
+import { archiveLog, DEFAULT_LOG_DAYS } from "../startup/log-archive.js";
 
 /** What the launcher needs from the outside, so tests can run it against a fake server in a temporary folder. */
 export interface LauncherDeps {
@@ -22,6 +23,10 @@ export interface LauncherDeps {
   readBranch: () => Promise<string> | string;
   /** Opens a URL in the human's browser (macOS `open <url>`). */
   openUrl: (url: string) => Promise<void> | void;
+  /** Days an archived log is kept (default 14). */
+  logDays?: number;
+  /** The clock, for the log archive's date (default the real one). */
+  now?: () => Date;
   /** Ends `logs`, which otherwise follows until the process is interrupted. */
   signal?: AbortSignal;
 }
@@ -46,6 +51,10 @@ function pidFile(deps: LauncherDeps): string {
 
 function logFile(deps: LauncherDeps): string {
   return join(deps.recordsDir, "forgequor.log");
+}
+
+function archiveDir(deps: LauncherDeps): string {
+  return join(deps.recordsDir, "logs");
 }
 
 function isAlive(pid: number): boolean {
@@ -172,10 +181,12 @@ async function start(deps: LauncherDeps, sleep: (ms: number) => Promise<void>): 
   }
 
   mkdirSync(deps.recordsDir, { recursive: true });
+  archiveLog({ logFile: logFile(deps), archiveDir: archiveDir(deps), keepDays: deps.logDays ?? DEFAULT_LOG_DAYS, now: (deps.now ?? (() => new Date()))() });
   const log = openSync(logFile(deps), "a");
   const child = spawn(deps.server.command, deps.server.args, {
     cwd: deps.server.cwd,
-    env: deps.server.env ?? process.env,
+    // The server archives the log itself every day: it is told where the log and the archives are.
+    env: { ...(deps.server.env ?? process.env), FORGEQUOR_LOG_FILE: logFile(deps), FORGEQUOR_LOG_ARCHIVE_DIR: archiveDir(deps) },
     detached: true,
     stdio: ["ignore", log, log],
   });

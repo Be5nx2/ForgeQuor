@@ -5,6 +5,7 @@ All notable changes to Forgequor. Format: [Keep a Changelog](https://keepachange
 ## [Unreleased]
 
 ### Added
+- Logs archived by day: `forgequor start` copies the log to `~/.forgequor/logs/forgequor-YYYY-MM-DD.log` (appending within a day) and empties it before starting the server, which repeats it every 24 hours when started that way; archives older than `FORGEQUOR_LOG_DAYS` days (default 14, a bad value refused at startup) are deleted; `npm start` archives nothing (cli-05).
 - `forgequor restart` (stop then start), `logs` (follows the log live, also across a truncation), `open` (the UI in the browser, warning first when Forgequor is not running) and `help` (also `forgequor` alone and an unknown subcommand, exit 1) (cli-03).
 - `forgequor start` prints the tools and the branch (warning off `main`) and refuses, killing nothing, when the port is held by a Forgequor it did not start or by another program; a server that exits or does not answer in 2 minutes shows the last 20 log lines and is stopped; `stop` kills by force after 15 s with a warning and never stops a Forgequor it did not start; `status` shows pid, uptime, link, branch and tools (cli-02).
 - A `forgequor` command (`npm link` once): `forgequor start`, `stop` and `status` run Forgequor in the background from any folder, detached with its log in `~/.forgequor/forgequor.log` and its PID beside it, and print `http://forgequor.localhost:4170`; `stop` ends it with its Agents (cli-01).

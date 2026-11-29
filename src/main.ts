@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createGhCodeHost } from "./codehost/gh.js";
 import { createForge } from "./forge/forge.js";
@@ -12,6 +12,7 @@ import { createServer } from "./http/server.js";
 import { killAllProcessGroups } from "./process-group.js";
 import { envEffortFaults, seatSettingsFromEnv } from "./forge/seats.js";
 import { loadEnvFile } from "./startup/env.js";
+import { archiveLog, parseLogDays } from "./startup/log-archive.js";
 import { checkTools } from "./startup/preflight.js";
 import { createPool, DEFAULT_DATABASE_URL, migrate } from "./store/db.js";
 
@@ -74,6 +75,17 @@ function archiveDays(): number | undefined {
   return days;
 }
 
+/** FORGEQUOR_LOG_DAYS, or a refusal at startup. */
+function logDays(): number {
+  try {
+    return parseLogDays(process.env.FORGEQUOR_LOG_DAYS);
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exit(1);
+  }
+}
+const keepLogDays = logDays();
+
 const forge = createForge({
   pool,
   runner: createClaudeRunner(),
@@ -103,6 +115,18 @@ setInterval(() => {
   forge.checkPullRequests().catch((e) => console.error("Pull request check failed:", e));
   forge.resumePausedRuns().catch((e) => console.error("Resuming Paused Runs failed:", e));
 }, POLL_MS).unref();
+// Started by `forgequor start`, the server archives its log every 24 hours (`npm start` has no log file: nothing to do).
+const logFile = process.env.FORGEQUOR_LOG_FILE;
+if (logFile) {
+  const archiveDir = process.env.FORGEQUOR_LOG_ARCHIVE_DIR ?? join(dirname(logFile), "logs");
+  setInterval(() => {
+    try {
+      archiveLog({ logFile, archiveDir, keepDays: keepLogDays, now: new Date() });
+    } catch (e) {
+      console.error("Archiving the log failed:", e);
+    }
+  }, 24 * 60 * 60 * 1000).unref();
+}
 const app = await createServer({ forge, tools, webRoot: `${root}web/dist` });
 await app.listen({ host: "127.0.0.1", port });
 console.log(`Forgequor on http://127.0.0.1:${port}`);
