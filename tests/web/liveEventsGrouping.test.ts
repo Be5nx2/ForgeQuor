@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { accumulate, groupThinking, type LiveLine } from "../../web/src/liveEventsGrouping.js";
 
-const line = (kind: LiveLine["kind"], summary = kind, at = "10:00"): LiveLine => ({ kind, summary, at });
+const line = (kind: LiveLine["kind"], summary: string = kind, at = "10:00"): LiveLine => ({ kind, summary, at });
 const thinking = (at = "10:00") => line("thinking", "system thinking_tokens", at);
 
 describe("groupThinking", () => {
