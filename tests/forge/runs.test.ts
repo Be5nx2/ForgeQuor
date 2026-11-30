@@ -306,6 +306,17 @@ describe("the Developer's work", () => {
     expect(runner.steps[0]!.instructions).toContain(".forgequor/review-brief.md");
     expect(runner.steps[0]!.instructions).toMatch(/Conventional Commits/);
   });
+
+  it("tells the Developer to run the tests its change touches and leave the whole suite to the Checks", async () => {
+    const { project } = await projectWithRemote();
+
+    await runToEnd(project);
+
+    const instructions = runner.steps[0]!.instructions;
+    expect(instructions).toMatch(/run only the test files your change touches/i);
+    expect(instructions).toMatch(/do not run the whole test suite/i);
+    expect(instructions).toMatch(/timed out/i);
+  });
 });
 
 describe("when the Developer cannot finish", () => {
