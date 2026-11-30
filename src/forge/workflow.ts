@@ -1,6 +1,7 @@
 import type pg from "pg";
 import type { Runner } from "../runner/runner.js";
 import type { AssetRequest, GateKind, Project, Run, RunUpdate } from "./types.js";
+import type { ReleaseTurn } from "./checks-turns.js";
 import type { RunRecords } from "./run-records.js";
 import type { SeatName } from "./seats.js";
 import type { ReviewMode, WorkflowDefinition, WorkflowInput } from "./workflow-definition.js";
@@ -70,7 +71,7 @@ export interface WorkflowContext {
    * Waits for this Run's turn to run its Checks, one Run at a time across Forgequor (see `ChecksTurns`). Resolves with the
    * function that frees the turn, or null when the Run is stopped while it waits.
    */
-  checksTurn(): Promise<(() => void) | null>;
+  checksTurn(): Promise<ReleaseTurn | null>;
   /** Tells subscribers the Run changed. */
   changed(): void;
   emit(update: RunUpdate): void;

@@ -441,6 +441,30 @@ describe("Checks", () => {
     for (const r of runs) expect((await forge.getRun(r.id)).checksWaitingFor).toBeNull();
   });
 
+  it("passes the turn on when the Run holding it is abandoned while its Checks run", async () => {
+    const held = heldCheck();
+    const a = (await projectWithRemote()).project;
+    const b = (await projectWithRemote()).project;
+    await forge.setChecks(a.id, [held.command]);
+    await forge.setChecks(b.id, [held.command]);
+
+    const runs = await Promise.all([forge.startRun({ projectId: a.id, task: "A." }), forge.startRun({ projectId: b.id, task: "B." })]);
+    const waiter = await until(async () => {
+      const details = await Promise.all(runs.map((r) => forge.getRun(r.id)));
+      const waiting = details.find((d) => d.checksWaitingFor !== null);
+      expect(waiting).toBeDefined();
+      return waiting!;
+    });
+
+    await forge.abandonRun(waiter.checksWaitingFor!);
+    await until(() => expect(held.lines()).toEqual(["start", "start"]));
+    held.release();
+    await forge.whenIdle();
+
+    expect((await forge.getRun(waiter.id)).checks).toMatchObject([{ exitStatus: 0 }]);
+    expect((await forge.getRun(waiter.id)).checksWaitingFor).toBeNull();
+  });
+
   it("drops a Run abandoned while it waits for its turn: its Checks never run", async () => {
     const held = heldCheck();
     const a = (await projectWithRemote()).project;
