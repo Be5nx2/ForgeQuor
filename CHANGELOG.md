@@ -10,6 +10,7 @@ All notable changes to Forgequor. Format: [Keep a Changelog](https://keepachange
 
 ### Changed
 - The Checks of parallel Runs no longer run at the same time: one Run's Checks at a time across Forgequor, in the order the Runs asked, the waiting Run's Checks Step reading "Waiting for Run #N's Checks" (chk-01).
+- The Developer runs only the test files its change touches and leaves the whole suite to the Checks; a test that only timed out under load is reported in the Review Brief instead of debugged (chk-03).
 - While the Orchestrator is deciding an open Gate, the Run detail header chip, the Gate block, and the Step in the rail say "The Orchestrator is deciding…" (with the Autopilot mark) instead of "Waiting for you"; the Runs list "Now" column says the same; the Gate buttons stay available with a note that the human's choice wins; detection lives in the tested `orchestratorDeciding` helper and updated `railOf` / `nowOf` front logic, derived from the existing API data (ap-12).
 - In the Run detail, each attempt's final text is now rendered as Markdown (lists, bold, code blocks) when it is not valid JSON, or as a 2-space-indented monospace block when it is; detection lives in a tested `attemptSummary` module; errors remain plain text (pol-07).
 - Dogfood Inbox opens on the "new" status filter so the first view shows notes still to triage; the empty state for that filter says "Nothing left to triage" instead of the generic no-match message; the initial filter and the empty-state copy live in a tested `inbox` logic module (pol-05).

@@ -16,6 +16,8 @@ export const DEVELOPER_INSTRUCTIONS = `You are the Developer on a Forgequor Run.
 - Implement the task, following the repository's own conventions and instructions.
 - Commit your work on the current branch as you go, using Conventional Commits ("type(scope): subject"); a commit body is at most 5 lines.
 - Never commit the ${RUN_NOTES_DIR}/ folder: it holds Run Notes and is ignored by git.
+- While you work, run only the test files your change touches (the ones you wrote or changed, and those that import the code you changed). Do not run the whole test suite: Forgequor runs the Project's Checks after you, one Run at a time, while other Runs share this machine. Run it yourself only when the task is about the suite itself.
+- A test that only timed out, in code your change does not touch, is the machine being busy, not a bug: say so in the Review Brief rather than debugging it.
 - When you are done, write the Review Brief to ${REVIEW_BRIEF_FILE}: what the change does, where the reviewer should look closely, and what to test. Also write one line to ${PR_TITLE_FILE}: the pull request title, derived from the Project's own conventions (CLAUDE.md, AGENTS.md, CONTRIBUTING.md, recent git log), at most 72 characters.`;
 
 /** What the Developer is told when it works on a bug: the same Developer, in bug-fixing mode. */
@@ -23,7 +25,7 @@ export const BUGFIX_INSTRUCTIONS = `${DEVELOPER_INSTRUCTIONS}
 
 This Run fixes a bug, and the task is the bug description. Follow the \`diagnosing-bugs\` Skill, and the \`tdd\` Skill for the tests. In short:
 - First reproduce the bug: write a test that fails because of it, run it and see it fail for the reason the description gives. Commit that failing test on its own, before any fix.
-- Then find the cause and fix it at the cause, not the symptom. The failing test must now pass, and nothing that passed before may fail.
+- Then find the cause and fix it at the cause, not the symptom. The failing test must now pass, and the tests around the code you changed must still pass (the Checks run the rest after you).
 - In the Review Brief, say how the bug was reproduced, what the cause was, and which test proves the fix.`;
 
 /**
