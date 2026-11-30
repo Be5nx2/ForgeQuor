@@ -6,7 +6,7 @@ import { requireSeat, type SeatName } from "./seats.js";
 import { runAgentStep } from "./step.js";
 import type { GateKindModule } from "./gates.js";
 import type { GateKind } from "./types.js";
-import { changedFilesInRun, readReviewBrief, runNotesInBranch } from "./workspace.js";
+import { filesChangedInWorktree, readReviewBrief, runNotesInBranch } from "./workspace.js";
 import type { StepCatalogue, WorkflowInput } from "./workflow-definition.js";
 import type { Publication, WorkflowContext } from "./workflow.js";
 
@@ -124,7 +124,7 @@ export const checksStepType: StepTypeModule = {
     const attempt = state.attempts + 1;
     // What an interrupted run of the Checks left is forgotten: they all run again.
     await ctx.records.clearChecks(attempt);
-    const { commands } = checksToRun(ctx.project, await changedFilesInRun(ctx.worktreePath, ctx.baseBranch));
+    const { commands } = checksToRun(ctx.project, await filesChangedInWorktree(ctx.worktreePath, ctx.baseBranch));
     // One Run's Checks at a time, Quick ones included: the wait is not part of a Check's timeout. Nothing to run, nothing to wait for.
     if (!commands.length) return done;
     const release = await ctx.checksTurn();

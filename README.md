@@ -120,7 +120,7 @@ To let Forgequor run its own roadmap items, register this repository as a Projec
 - Setup: `npm ci`, then `scripts/link-skills.sh`
 - Checks: `npm run typecheck`, then `npm test`
 - Quick Checks: `npm run typecheck`, then `npx vitest run --changed $FORGEQUOR_BASE_REF --passWithNoTests` (only the test files that import a changed file)
-- Wide Paths: `src/store/migrations`, `src/forge/workflows`, `tests/harness`, `vitest.config.ts`, `vitest.global-setup.ts`, `tsconfig.json`, `package.json`, `package-lock.json` (their change can break tests that do not import them, so the Checks run)
+- Wide Paths: `src/store/migrations`, `src/forge/workflows`, `tests/harness`, `vitest.config.ts`, `vitest.global-setup.ts`, `tsconfig.json`, `package.json`, `package-lock.json` (their change can break tests that do not import them, so the Checks run). The change is what the worktree differs from `origin/<Base branch>`: commits, uncommitted edits and new files
 
 The Docker Compose project has a fixed name (`forgequor`), so tests run from a Run's worktree reuse the one PostgreSQL instance instead of starting a second one on the same port.
 

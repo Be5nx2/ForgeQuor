@@ -521,6 +521,28 @@ describe("Checks", () => {
     expect(run.checks.map((c) => c.command)).toEqual(["echo full"]);
   });
 
+  it("runs the Checks for a Wide Path the Developer changed without committing, or moved a file out of", async () => {
+    const { project, repo } = await projectWithRemote();
+    mkdirSync(join(repo.path, "db"), { recursive: true });
+    writeFileSync(join(repo.path, "db", "001.sql"), "-- first\n");
+    git(repo.path, "add", "db");
+    git(repo.path, "commit", "-m", "add db");
+    git(repo.path, "push", "origin", "HEAD");
+    await forge.setChecks(project.id, ["echo full"]);
+    await forge.setQuickChecks(project.id, { quickChecks: ["echo quick"], widePaths: ["db"] });
+
+    runner.use((step) => writeFileSync(join(step.cwd, "db", "002.sql"), "-- untracked\n"));
+    const untracked = await runToEnd(project, { task: "Untracked." });
+    runner.use((step) => {
+      git(step.cwd, "mv", "db/001.sql", "first.sql");
+      git(step.cwd, "commit", "-m", "move it out");
+    });
+    const moved = await runToEnd(project, { task: "Moved." });
+
+    expect(untracked.checks.map((c) => c.command)).toEqual(["echo full"]);
+    expect(moved.checks.map((c) => c.command)).toEqual(["echo full"]);
+  });
+
   it("keeps and tidies a Project's Quick Checks and Wide Paths, and refuses a path outside the repository", async () => {
     const { project } = await projectWithRemote();
 

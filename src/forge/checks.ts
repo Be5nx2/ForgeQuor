@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { describeDuration } from "../duration.js";
+import type { Project } from "./types.js";
 import { forgetProcessGroup, killProcessGroup, trackProcessGroup } from "../process-group.js";
 
 export interface CheckOutcome {
@@ -84,25 +85,21 @@ export function describeFailure(c: CheckOutcome): string {
   return `$ ${c.command}\n(${status})\n\n${c.output.trim()}`;
 }
 
-/** What a Checks Step runs for one attempt, and why. */
+/** What a Checks Step runs for one attempt. */
 export interface ChecksChoice {
   commands: string[];
-  /** True when the Project's Checks run (no Quick Checks declared, or a Wide Path touched); false for its Quick Checks. */
+  /** True when the Project's Checks run (no Quick Checks declared, a Wide Path touched, or the change unreadable); false for its Quick Checks. */
   full: boolean;
-  /** The Wide Paths the change touches, sorted: why the Checks run instead of the Quick Checks. */
-  widePaths: string[];
 }
 
 /**
  * Which commands validate a change (chk-02): a Project with Quick Checks runs only them, unless the change touches one
  * of its Wide Paths (a file, or a folder and everything under it, relative to the repository), where the Checks run.
- * A Project without Quick Checks always runs its Checks.
+ * A change that could not be read (`null`) runs the Checks too: the guard fails closed. A Project without Quick Checks
+ * always runs its Checks.
  */
-export function checksToRun(
-  project: { checks: string[]; quickChecks: string[]; widePaths: string[] },
-  changedFiles: string[],
-): ChecksChoice {
-  if (!project.quickChecks.length) return { commands: project.checks, full: true, widePaths: [] };
-  const touched = project.widePaths.filter((wide) => changedFiles.some((f) => f === wide || f.startsWith(`${wide}/`))).sort();
-  return touched.length ? { commands: project.checks, full: true, widePaths: touched } : { commands: project.quickChecks, full: false, widePaths: [] };
+export function checksToRun(project: Pick<Project, "checks" | "quickChecks" | "widePaths">, changedFiles: string[] | null): ChecksChoice {
+  if (!project.quickChecks.length || changedFiles === null) return { commands: project.checks, full: true };
+  const wide = project.widePaths.some((path) => changedFiles.some((f) => f === path || f.startsWith(`${path}/`)));
+  return wide ? { commands: project.checks, full: true } : { commands: project.quickChecks, full: false };
 }
