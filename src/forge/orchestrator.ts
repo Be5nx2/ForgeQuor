@@ -5,7 +5,7 @@ import { describeDuration } from "../duration.js";
 import type { StepResult } from "../runner/runner.js";
 import { delegates } from "./autopilot.js";
 import { GateError } from "./errors.js";
-import { readReviewBrief, snapshotWorktree, changesBetween } from "./workspace.js";
+import { readReviewBrief, snapshotWorktree, changesBetween, changedFilesInRun } from "./workspace.js";
 import { sweepForbiddenChanges } from "./deliverables.js";
 import { createRunRecords } from "./run-records.js";
 import { createConversationRecords } from "./conversation-records.js";
@@ -265,8 +265,27 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   /** The Gate's evidence and the Run's material, as the Orchestrator reads them. */
   async function briefing(row: Record<string, any>, offered: readonly GateAction[], rejections: number, goBack: readonly string[], turns: ConversationState | null, gateMaterial: GateMaterial | null): Promise<string> {
     const autopilot = row.autopilot as AutopilotSettings;
+    // Scope check: instructed, not enforced — the Gate does not parse the reasoning.
+    // The list exists only to serve scope checking; it is absent when Directives are empty.
+    const touchedFilesBlock =
+      (row.kind === "final" || row.kind === "review") && autopilot.directives && row.worktree_path
+        ? await (async () => {
+            const files = await changedFilesInRun(row.worktree_path, row.base_branch ?? row.default_branch);
+            const list = files.length ? files.map((f: string) => `- ${f}`).join("\n") : "(none)";
+            return (
+              `Files this change touches:\n${list}\n\n` +
+              `Before deciding, compare each file above against every scope constraint in the Directives. ` +
+              `When a file or the nature of the change falls outside a scope constraint: reject and name the file ` +
+              `and the Directive it breaks in your Feedback — unless the Review Brief above convincingly justifies ` +
+              `the deviation, in which case give the Gate back (hand_back, no_recommendation) with that justification ` +
+              `as your recommendation. Never approve silently past a Directive. ` +
+              `Your reasoning must name each Directive you checked.`
+            );
+          })()
+        : null;
     const parts: Array<string | null> = [
       `Directives from the human:\n${autopilot.directives || "(none)"}`,
+      touchedFilesBlock,
       `The Run: "${row.title}"\n\nTask:\n${row.task}`,
       `A ${row.kind} Gate is open. ${row.reason}${row.evidence ? `\n\nEvidence:\n${row.evidence}` : ""}`,
       ...(await material(row, turns)),

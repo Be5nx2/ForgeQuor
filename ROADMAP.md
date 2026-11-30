@@ -51,6 +51,10 @@ A Run launched on Autopilot has an Orchestrator (a Seat, Claude Opus by default,
   - Spec: `docs/specs/autopilot.md`; Dogfood Note #6
   - Blocked by: none
   - Acceptance: the Reviewers' instructions and the Orchestrator's final Gate instructions name the criterion explicitly (a unit test must not open a network connection, wait on real time, or write outside a temporary folder; a test that only passes because a remote is missing counts); the Orchestrator rejects with Feedback naming the test when the review evidence shows one, or hands back when unsure; a scripted Orchestrator test where the evidence holds such a test ends in a rejection; the case of Run #9 (a real `git ls-remote` over SSH in `tests/forge/workspace.test.ts`, fixed by hand in #78) is the reference example. A Check that runs the suite with no network is the stronger option, kept in the Icebox with the Verifier Agent.
+- [x] `ap-10` **The Orchestrator holds the change to the Directives' scope**: a change that falls outside the scope the human declared in the Directives is caught by the Orchestrator at the final Gate rather than approved silently.
+  - Spec: `docs/specs/autopilot.md`
+  - Blocked by: none
+  - Acceptance: At `final` and `review` Gates with non-empty Directives, the Orchestrator's brief lists the files the change touches (from `git diff --name-only` against the Run's base, computed read-only) and instructs the Orchestrator to compare them against scope constraints and reject with Feedback naming the file and Directive it breaks (or hand back when the Review Brief convincingly justifies it); no-Directives brief is unchanged; Forge tests (file list and scope instruction present, absent without Directives, "(none)" when clean).
 - [x] `ap-12` **The Run detail shows when the Orchestrator is deciding**: while the Orchestrator is working on an open Gate, the Run detail and the Runs list say "The Orchestrator is deciding…" instead of "Waiting for you".
   - Spec: `docs/specs/autopilot.md`
   - Blocked by: `ap-02`
