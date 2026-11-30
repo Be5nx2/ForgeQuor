@@ -42,6 +42,8 @@ function toEvents(msg: any, raw: string): RunnerEvent[] {
     events.push({ kind: "other", summary: label, raw: "" });
   }
   events[0]!.raw = raw;
+  // The init line names the model the CLI really runs (the default one when none was asked); it never names the effort.
+  if (msg?.type === "system" && msg.subtype === "init" && typeof msg.model === "string" && msg.model) events[0]!.used = { model: msg.model };
   return events;
 }
 

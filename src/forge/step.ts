@@ -63,11 +63,13 @@ export async function runAgentStep(ctx: WorkflowContext, seat: AgentSeat, step: 
     abort.abort();
   }, stepTimeoutMs);
   let result: StepResult;
+  const recorded: Promise<void>[] = [];
   try {
     result = await seat.runner.run(
       { instructions: step.instructions, prompt: step.prompt, images: step.images, readonly: step.readonly, session: step.session, cwd: worktreePath, model: seat.model, effort: seat.effort, signal: abort.signal },
       (e) => {
         if (e.raw) log.push(e.raw);
+        if (e.used) recorded.push(records.recordUsed(attemptId, e.used).then(() => ctx.changed()));
         const kind = thinkingKind(e.raw) ?? e.kind;
         ctx.emit({ type: "progress", runId: run.id, attemptId, kind, summary: e.summary });
       },
@@ -76,6 +78,7 @@ export async function runAgentStep(ctx: WorkflowContext, seat: AgentSeat, step: 
     clearTimeout(timer);
     stop.removeEventListener("abort", stopStep);
   }
+  await Promise.all(recorded);
   await records.finishAttempt(attemptId, result, log.join("\n"));
   ctx.changed();
 

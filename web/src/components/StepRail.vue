@@ -41,8 +41,8 @@ function onKey(e: KeyboardEvent) {
       <span class="what">
         {{ r.label }} <small>{{ r.note }}</small>
         <span class="sr-only"> · {{ r.status.label }}</span>
+        <span v-if="r.runner" class="used">{{ runnerLabel(r) }}</span>
       </span>
-      <span v-if="r.runner" class="runner" :title="runnerLabel(r)">{{ r.runner }}</span>
     </li>
   </ol>
 </template>
@@ -62,4 +62,5 @@ function onKey(e: KeyboardEvent) {
 .rail li:focus-visible { outline: 2px solid var(--ai); outline-offset: 1px; }
 .rail small { color: var(--text-muted); margin-left: 0.4rem; }
 .what { min-width: 0; }
+.used { display: block; margin-top: 2px; color: var(--text-muted); font: var(--fs-xs)/1.3 var(--font-mono); overflow-wrap: anywhere; }
 </style>

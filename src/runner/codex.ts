@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseRateLimits, readRateLimits } from "./codex-quota.js";
 import { runCli } from "./process.js";
-import type { QuotaReading, QuotaWindow, Runner, RunnerEvent, StepRequest, StepResult } from "./runner.js";
+import type { QuotaReading, QuotaWindow, Runner, RunnerEvent, StepRequest, StepResult, UsedSettings } from "./runner.js";
 
 export interface CodexRunnerOptions {
   /** Environment for the subprocess (defaults to the current one). `CODEX_HOME` is honoured. */
@@ -105,6 +105,31 @@ function sessionQuota(env: NodeJS.ProcessEnv, threadId: string | null, readAt: D
 }
 
 /**
+ * The model and effort the thread runs with, from the first `turn_context` of its session file: Codex's stdout names
+ * neither. Null when the file is missing, not written yet, or names no model.
+ */
+function sessionSettings(env: NodeJS.ProcessEnv, threadId: string | null): UsedSettings | null {
+  if (!threadId) return null;
+  try {
+    const file = sessionFile(env, threadId);
+    if (!file) return null;
+    for (const text of readFileSync(file, "utf8").split("\n")) {
+      if (!text.includes("turn_context")) continue;
+      try {
+        const msg = JSON.parse(text);
+        if (msg?.type !== "turn_context") continue;
+        const { model, effort } = msg.payload ?? {};
+        if (typeof model !== "string" || !model) return null;
+        return typeof effort === "string" && effort ? { model, effort } : { model };
+      } catch { /* a half-written or foreign line */ }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Drives `codex exec` headless (JSON events) in the Step's directory, on the user's subscription. Unlike the Claude
  * Runner it is sandboxed: it can write only inside the worktree, and never waits for an approval (ADR 0006).
  */
@@ -158,18 +183,29 @@ export function createCodexRunner(options: CodexRunnerOptions = {}): Runner {
     const emit = (e: RunnerEvent) => {
       try { onEvent(e); } catch { /* a buggy listener must not break the Step */ }
     };
+    let told = false;
+    const tellUsed = () => {
+      if (told) return;
+      const used = sessionSettings(env, threadId);
+      if (!used) return;
+      told = true;
+      emit({ kind: "other", summary: [`model ${used.model}`, used.effort && `${used.effort} effort`].filter(Boolean).join(" · "), raw: "", used });
+    };
     const outcome = await runCli({ command: "codex", args, cwd: step.cwd, env, stdin: step.prompt, signal: step.signal }, (text) => {
       if (!text.trim()) return;
       let msg: any = null;
       try { msg = JSON.parse(text); } catch { /* kept as an unreadable-line event */ }
       emit(toEvent(msg, text));
       if (msg?.type === "thread.started") onThread((threadId = msg.thread_id ?? threadId)!);
+      // The session file has its turn context by the time the turn starts; if not, it is read again at the end.
+      if (msg?.type === "turn.started") tellUsed();
       if (msg?.type === "turn.completed") completed = true;
       if (msg?.type === "turn.failed") failure = msg.error?.message ?? "the turn failed";
       else if (msg?.type === "error") lastError = msg.message ?? "Codex reported an error";
       if (msg?.type === "item.completed" && msg.item?.type === "agent_message") lastMessage = String(msg.item.text ?? "");
     });
     if (!outcome.ran) return { status: "failed", error: outcome.error };
+    tellUsed();
 
     if (failure !== null) {
       return QUOTA_TEXT.test(failure) ? { status: "quota_exhausted", resetsAt: retryTime(failure) } : { status: "failed", error: failure };

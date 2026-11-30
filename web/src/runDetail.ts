@@ -138,8 +138,12 @@ export function neighbour(rail: RailItem[], key: string, by: 1 | -1): string {
   return rail[Math.min(rail.length - 1, Math.max(0, i + by))]?.key ?? key;
 }
 
-/** How a Runner is told in the rail and "Seats used": "claude", "claude · opus", "claude · opus · high" (nothing added for what ran by default). */
-export const runnerLabel = (u: { runner: string | null; model: string | null; effort: string | null }) => [u.runner, u.model, u.effort].filter(Boolean).join(" · ");
+/**
+ * How a Runner is told in the rail and "Seats used": "claude · claude-sonnet-4-6 · high". The model is the one the Runner
+ * reported, else the seat's, else left out (unknown); an effort neither named is "default effort". Empty when no Runner worked.
+ */
+export const runnerLabel = (u: { runner: string | null; model: string | null; effort: string | null }) =>
+  u.runner ? [u.runner, u.model, u.effort ?? "default effort"].filter(Boolean).join(" · ") : "";
 
 /** One seat's use in a Step: who worked, through which Runner, model and effort, how many attempts. */
 export interface SeatUse {

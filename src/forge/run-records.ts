@@ -1,5 +1,5 @@
 import type pg from "pg";
-import type { StepResult } from "../runner/runner.js";
+import type { StepResult, UsedSettings } from "../runner/runner.js";
 import type { CheckOutcome } from "./checks.js";
 import type { GateDecision, Review, ReviewMode, ReviewVerdict } from "./types.js";
 import { createConversationRecords, type ConversationRecords } from "./conversation-records.js";
@@ -34,6 +34,11 @@ export interface NewReview {
 export interface RunRecords {
   /** Records a Step attempt as running and returns its id. */
   startAttempt(start: AttemptStart): Promise<number>;
+  /**
+   * Records the model and effort the Runner says the attempt works with, over the seat's names for them; what it does not
+   * say keeps the seat's. Never rejects: the Step goes on with what was recorded at its start.
+   */
+  recordUsed(attemptId: number, used: UsedSettings): Promise<void>;
   /** Closes a Step attempt with its result and the Runner's raw events. */
   finishAttempt(attemptId: number, result: StepResult, eventLog: string): Promise<void>;
   /** Whether the Project's setup commands already passed for this Run. */
@@ -97,6 +102,13 @@ export function createRunRecords(pool: pg.Pool, runId: number, iteration: number
         [runId, iteration, s.step, s.attempt, s.runner, s.model ?? null, s.effort ?? null, s.assetId ?? null, s.stepId ?? null],
       );
       return Number(rows[0].id);
+    },
+    async recordUsed(attemptId, used) {
+      try {
+        await pool.query("UPDATE step_attempts SET model = coalesce($2, model), effort = coalesce($3, effort) WHERE id = $1", [attemptId, used.model ?? null, used.effort ?? null]);
+      } catch (e) {
+        console.warn(`forgequor: could not record the model attempt ${attemptId} used: ${e instanceof Error ? e.message : String(e)}`);
+      }
     },
     async finishAttempt(attemptId, result, eventLog) {
       await pool.query(

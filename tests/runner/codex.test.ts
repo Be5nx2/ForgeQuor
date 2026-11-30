@@ -349,3 +349,42 @@ describe("Codex Runner", () => {
     });
   });
 });
+
+describe("Codex Runner: what the Step really used (pol-10)", () => {
+  // Trimmed from a real session file of `codex exec` (0.163): its stdout names no model, its `turn_context` does.
+  const turnContext = line({
+    timestamp: "2026-11-28T07:59:40.200Z",
+    type: "turn_context",
+    payload: { turn_id: "t1", cwd: "/w", approval_policy: "never", model: "gpt-6-astra", collaboration_mode: { mode: "default", settings: { model: "gpt-6-astra", reasoning_effort: "high" } }, effort: "high", summary: "none" },
+  });
+  const sessionMeta = line({ type: "session_meta", payload: { id: THREAD, cli_version: "0.163.0", source: "exec" } });
+
+  async function runWithSession(lines: string[] | null) {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "forgequor-codex-home-")));
+    if (lines) {
+      const dir = join(home, "sessions", "2026", "11", "28");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, `rollout-2026-11-28T08-59-39-${THREAD}.jsonl`), lines.join("\n") + "\n");
+    }
+    const fake = createFakeCli({ stdout: [started, turnStarted, message("ok"), completed] }, "codex");
+    const events: RunnerEvent[] = [];
+    const result = await createCodexRunner({ env: { ...fake.env, CODEX_HOME: home } }).run(step(), (e) => events.push(e));
+    return { result, events };
+  }
+
+  it("tells the model and effort of the thread's session file, once, with no line of its own in the log", async () => {
+    const { result, events } = await runWithSession([sessionMeta, turnContext]);
+
+    const told = events.filter((e) => e.used);
+    expect(result.status).toBe("succeeded");
+    expect(told).toEqual([{ kind: "other", summary: "model gpt-6-astra · high effort", raw: "", used: { model: "gpt-6-astra", effort: "high" } }]);
+  });
+
+  it("tells nothing when the session file is missing or names no model", async () => {
+    const missing = await runWithSession(null);
+    const bare = await runWithSession([sessionMeta]);
+
+    expect(missing.events.some((e) => e.used)).toBe(false);
+    expect(bare.events.some((e) => e.used)).toBe(false);
+  });
+});

@@ -332,11 +332,13 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     let timedOut = false;
     deps.changed(Number(row.run_id));
     let result: StepResult;
+    const recorded: Promise<void>[] = [];
     try {
       result = await seat.runner.run(
         { instructions: INSTRUCTIONS, prompt, cwd: row.worktree_path, model: seat.model, effort: seat.effort, readonly: true, session, signal: abort.signal, ...(images.length ? { images } : {}) },
         (e) => {
           if (e.raw) log.push(e.raw);
+          if (e.used) recorded.push(records.recordUsed(attemptId, e.used).then(() => deps.changed(Number(row.run_id))));
           const kind = thinkingKind(e.raw) ?? e.kind;
           deps.emit({ type: "progress", runId: Number(row.run_id), attemptId, kind, summary: e.summary });
         },
@@ -346,6 +348,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       signal.removeEventListener("abort", stop);
     }
     if (timedOut && result.status === "failed") result = { status: "failed", error: `The Orchestrator timed out after ${describeDuration(deps.stepTimeoutMs)} and was killed.` };
+    await Promise.all(recorded);
     await records.finishAttempt(attemptId, result, log.join("\n"));
     deps.changed(Number(row.run_id));
     return result;

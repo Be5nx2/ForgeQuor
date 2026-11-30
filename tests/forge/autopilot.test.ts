@@ -101,6 +101,18 @@ describe("a bugfix Run on Autopilot", () => {
     expect(run.attempts.filter((a) => a.step === "orchestrator").map((a) => [a.stepId, a.runner, a.model, a.effort, a.status])).toEqual([["final", "claude", "opus", "high", "succeeded"]]);
   });
 
+  it("records the model its Runner reports over the seat's name for it (pol-10)", async () => {
+    const p = await project();
+    team([(_step, emit) => {
+      emit({ kind: "other", summary: "system init", raw: "{}", used: { model: "claude-opus-5-5" } });
+      return { status: "succeeded", summary: JSON.stringify(approve()) };
+    }]);
+
+    const run = await autopilotRun(p);
+
+    expect(run.attempts.find((a) => a.step === "orchestrator")).toMatchObject({ model: "claude-opus-5-5", effort: "high", status: "succeeded" });
+  });
+
   it("reads the Orchestrator's Seat from the Run's overrides, frozen with it", async () => {
     const p = await project();
     team([approve()]);

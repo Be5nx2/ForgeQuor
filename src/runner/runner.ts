@@ -37,6 +37,14 @@ export interface RunnerEvent {
   kind: "text" | "tool" | "other";
   summary: string;
   raw: string;
+  /** The model and effort the Runner says the Step works with, on the event that tells it; each absent when it does not say. */
+  used?: UsedSettings;
+}
+
+/** What a Runner reports working with, as it names them (`claude-sonnet-4-6`, `high`), never guessed. */
+export interface UsedSettings {
+  model?: string;
+  effort?: string;
 }
 
 /** One rolling window of a Quota: how much is used and when it reopens; each is null when the Runner did not say. */
