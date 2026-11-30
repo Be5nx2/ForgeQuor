@@ -407,6 +407,63 @@ describe("the pull request", () => {
 });
 
 describe("Checks", () => {
+  /** A Check that notes when it starts and ends in `log`, and holds until the test creates `go`: two Runs' Checks overlapping would show. */
+  function heldCheck() {
+    const dir = mkdtempSync(join(tmpdir(), "forgequor-held-check-"));
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    const log = join(dir, "log");
+    const go = join(dir, "go");
+    const command = `echo start >> ${log}; while [ ! -f ${go} ]; do sleep 0.02; done; echo end >> ${log}`;
+    return { command, lines: () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []), release: () => writeFileSync(go, "") };
+  }
+
+  it("runs the Checks of one Run at a time, across Projects, and says which Run the other waits for", async () => {
+    const held = heldCheck();
+    const a = (await projectWithRemote()).project;
+    const b = (await projectWithRemote()).project;
+    await forge.setChecks(a.id, [held.command]);
+    await forge.setChecks(b.id, [held.command]);
+
+    const runs = await Promise.all([forge.startRun({ projectId: a.id, task: "A." }), forge.startRun({ projectId: b.id, task: "B." })]);
+    const [holder, waiter] = await until(async () => {
+      const details = await Promise.all(runs.map((r) => forge.getRun(r.id)));
+      const waiting = details.find((d) => d.checksWaitingFor !== null);
+      expect(waiting).toBeDefined();
+      return [details.find((d) => d !== waiting)!, waiting!];
+    });
+
+    expect(waiter.checksWaitingFor).toBe(holder.id);
+    expect(held.lines()).toEqual(["start"]);
+    held.release();
+    await forge.whenIdle();
+
+    expect(held.lines()).toEqual(["start", "end", "start", "end"]);
+    for (const r of runs) expect((await forge.getRun(r.id)).checksWaitingFor).toBeNull();
+  });
+
+  it("drops a Run abandoned while it waits for its turn: its Checks never run", async () => {
+    const held = heldCheck();
+    const a = (await projectWithRemote()).project;
+    const b = (await projectWithRemote()).project;
+    await forge.setChecks(a.id, [held.command]);
+    await forge.setChecks(b.id, [held.command]);
+
+    const runs = await Promise.all([forge.startRun({ projectId: a.id, task: "A." }), forge.startRun({ projectId: b.id, task: "B." })]);
+    const waiter = await until(async () => {
+      const details = await Promise.all(runs.map((r) => forge.getRun(r.id)));
+      const waiting = details.find((d) => d.checksWaitingFor !== null);
+      expect(waiting).toBeDefined();
+      return waiting!;
+    });
+
+    await forge.abandonRun(waiter.id);
+    held.release();
+    await forge.whenIdle();
+
+    expect(held.lines()).toEqual(["start", "end"]);
+    expect((await forge.getRun(waiter.id)).checks).toEqual([]);
+  });
+
   it("a Project with no Checks goes straight to the pull request", async () => {
     const { project } = await projectWithRemote();
 

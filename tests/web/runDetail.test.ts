@@ -33,6 +33,7 @@ function run(over: Partial<RunDetail> = {}): RunDetail {
     iterations: [{ number: 1, feedback: null }],
     conversation: [],
     checks: [],
+    checksWaitingFor: null,
     assets: [],
     runNotes: [],
     ...over,
@@ -61,6 +62,14 @@ describe("railOf", () => {
     ]);
     expect(rail[0]!.note).toBe("Iteration 1 · 2 passes");
     expect(rail[2]!.label).toBe("Reviewer A");
+  });
+
+  it("marks a running Checks Step waiting for another Run's Checks as waiting, naming that Run", () => {
+    const steps = [step("dev", "agent", "developer", "done"), step("checks", "checks", null, "running")];
+    const rail = railOf(run({ steps, checksWaitingFor: 7 }));
+    expect(rail[1]!.mark).toBe("wait");
+    expect(rail[1]!.status.label).toBe("Waiting for Run #7's Checks");
+    expect(railOf(run({ steps, checksWaitingFor: null }))[1]!.mark).toBe("run");
   });
 
   it("marks the Step that opened an open Gate as waiting for the human", () => {

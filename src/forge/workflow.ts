@@ -66,6 +66,11 @@ export interface WorkflowContext {
   seatProblems?: Partial<Record<SeatName, string>>;
   stepTimeoutMs: number;
   checkTimeoutMs?: number;
+  /**
+   * Waits for this Run's turn to run its Checks, one Run at a time across Forgequor (see `ChecksTurns`). Resolves with the
+   * function that frees the turn, or null when the Run is stopped while it waits.
+   */
+  checksTurn(): Promise<(() => void) | null>;
   /** Tells subscribers the Run changed. */
   changed(): void;
   emit(update: RunUpdate): void;

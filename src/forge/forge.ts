@@ -63,6 +63,7 @@ import type {
   WorkflowList,
   WorkflowValidation,
 } from "./types.js";
+import { createChecksTurns } from "./checks-turns.js";
 import { offeredSkillPacks, placeSkillPacks, SHARED_SKILL_PACK, SKILLS_ROOT } from "./skill-pack.js";
 import { createRunWorktree, existsInBranch, inspectRepository, listInBranch, readInBranch, RegistrationError, fetchBranch, refreshDefaultBranch, remoteBranches, remoteHasBranch, removeRunWorktree, repositoryPath, runFoldersUnder, slugify } from "./workspace.js";
 
@@ -482,6 +483,8 @@ export function createForge(deps: ForgeDeps): Forge {
   }
   const stepTimeoutMs = deps.stepTimeoutMs ?? DEFAULT_STEP_TIMEOUT_MS;
   const duplicateLaunchMs = deps.duplicateLaunchMs ?? DEFAULT_DUPLICATE_LAUNCH_MS;
+  // The Run detail says which Run a Run's Checks wait for: a change of turn is a change of the Runs concerned.
+  const checksTurns = createChecksTurns((runId) => changed(runId));
   const inFlight = new Set<Promise<void>>();
   /** What each Run is being worked on by right now, so that archiving waits for it to let go. */
   const working = new Map<number, Promise<void>>();
@@ -1118,6 +1121,7 @@ export function createForge(deps: ForgeDeps): Forge {
           ),
         stepTimeoutMs,
         checkTimeoutMs: deps.checkTimeoutMs,
+        checksTurn: () => checksTurns.take(run.id, stop),
         changed: () => changed(run.id),
         emit,
         openGate: (kind, reason, evidence, step) => openGate(run.id, kind, reason, evidence, step),
@@ -1473,6 +1477,7 @@ export function createForge(deps: ForgeDeps): Forge {
         iterations,
         attempts: attempts.rows.map(toAttempt),
         checks: checks.rows.map(toCheck),
+        checksWaitingFor: checksTurns.waitingBehind(id),
         runNotes: await runNotes.list(id),
         reviews: (await pool.query("SELECT * FROM reviews WHERE run_id = $1 ORDER BY id", [id])).rows.map(toReview),
         conversation: await createConversationRecords(pool, id).all(),

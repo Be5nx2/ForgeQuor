@@ -120,7 +120,15 @@ export const checksStepType: StepTypeModule = {
     const attempt = state.attempts + 1;
     // What an interrupted run of the Checks left is forgotten: they all run again.
     await ctx.records.clearChecks(attempt);
-    const outcomes = await runChecks(ctx.project.checks, ctx.worktreePath, { timeoutMs: ctx.checkTimeoutMs, signal: ctx.stop });
+    // One Run's Checks at a time: the wait is not part of a Check's timeout.
+    const release = ctx.project.checks.length ? await ctx.checksTurn() : () => {};
+    if (!release) return stop;
+    let outcomes;
+    try {
+      outcomes = await runChecks(ctx.project.checks, ctx.worktreePath, { timeoutMs: ctx.checkTimeoutMs, signal: ctx.stop });
+    } finally {
+      release();
+    }
     if (!(await ctx.stillRunning())) return stop;
     await ctx.records.recordChecks(attempt, outcomes);
     ctx.changed();
