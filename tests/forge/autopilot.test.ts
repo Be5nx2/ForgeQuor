@@ -382,8 +382,8 @@ describe("Orchestrator scope check with Directives", () => {
     // (b) reject naming file and Directive
     expect(call.prompt).toContain("name the file");
     expect(call.prompt).toContain("Directive");
-    // (c) hand_back when Review Brief justifies
-    expect(call.prompt).toContain("hand_back");
+    // (c) hand_back when Review Brief convincingly justifies
+    expect(call.prompt).toContain("convincingly justifies");
     // (d) never approve silently
     expect(call.prompt).toContain("Never approve silently");
     // (e) reasoning must name each Directive
