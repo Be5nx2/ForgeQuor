@@ -488,6 +488,70 @@ describe("Checks", () => {
     expect((await forge.getRun(waiter.id)).checks).toEqual([]);
   });
 
+  /** The fake Developer commits `file` on the Run's branch. */
+  function developerCommits(file: string) {
+    runner.use((step) => {
+      mkdirSync(dirname(join(step.cwd, file)), { recursive: true });
+      writeFileSync(join(step.cwd, file), "changed\n");
+      git(step.cwd, "add", file);
+      git(step.cwd, "commit", "-m", `change ${file}`);
+    });
+  }
+
+  it("runs only the Quick Checks, given the Run's base, when the change touches no Wide Path", async () => {
+    const { project } = await projectWithRemote();
+    await forge.setChecks(project.id, ["echo full"]);
+    await forge.setQuickChecks(project.id, { quickChecks: ["echo quick $FORGEQUOR_BASE_REF"], widePaths: ["db"] });
+    developerCommits("src/jump.ts");
+
+    const run = await runToEnd(project);
+
+    expect(run.checks).toMatchObject([{ command: "echo quick $FORGEQUOR_BASE_REF", exitStatus: 0 }]);
+    expect(run.checks[0]!.output.trim()).toBe("quick origin/main");
+  });
+
+  it("runs the Checks when the change touches a Wide Path", async () => {
+    const { project } = await projectWithRemote();
+    await forge.setChecks(project.id, ["echo full"]);
+    await forge.setQuickChecks(project.id, { quickChecks: ["echo quick"], widePaths: ["db"] });
+    developerCommits("db/001_jump.sql");
+
+    const run = await runToEnd(project);
+
+    expect(run.checks.map((c) => c.command)).toEqual(["echo full"]);
+  });
+
+  it("runs the Checks for a Wide Path the Developer changed without committing, or moved a file out of", async () => {
+    const { project, repo } = await projectWithRemote();
+    mkdirSync(join(repo.path, "db"), { recursive: true });
+    writeFileSync(join(repo.path, "db", "001.sql"), "-- first\n");
+    git(repo.path, "add", "db");
+    git(repo.path, "commit", "-m", "add db");
+    git(repo.path, "push", "origin", "HEAD");
+    await forge.setChecks(project.id, ["echo full"]);
+    await forge.setQuickChecks(project.id, { quickChecks: ["echo quick"], widePaths: ["db"] });
+
+    runner.use((step) => writeFileSync(join(step.cwd, "db", "002.sql"), "-- untracked\n"));
+    const untracked = await runToEnd(project, { task: "Untracked." });
+    runner.use((step) => {
+      git(step.cwd, "mv", "db/001.sql", "first.sql");
+      git(step.cwd, "commit", "-m", "move it out");
+    });
+    const moved = await runToEnd(project, { task: "Moved." });
+
+    expect(untracked.checks.map((c) => c.command)).toEqual(["echo full"]);
+    expect(moved.checks.map((c) => c.command)).toEqual(["echo full"]);
+  });
+
+  it("keeps and tidies a Project's Quick Checks and Wide Paths, and refuses a path outside the repository", async () => {
+    const { project } = await projectWithRemote();
+
+    const saved = await forge.setQuickChecks(project.id, { quickChecks: [" npm run quick ", ""], widePaths: ["db/", "db", " package.json", ""] });
+
+    expect(saved).toMatchObject({ quickChecks: ["npm run quick"], widePaths: ["db", "package.json"] });
+    await expect(forge.setQuickChecks(project.id, { quickChecks: [], widePaths: ["../elsewhere"] })).rejects.toThrow(/not a path inside the repository/);
+  });
+
   it("a Project with no Checks goes straight to the pull request", async () => {
     const { project } = await projectWithRemote();
 

@@ -1,12 +1,12 @@
 import type { StepOutcome, StepTypeModule } from "./engine.js";
 import { headOf, sweepForbiddenChanges, type MayChange } from "./deliverables.js";
-import { describeFailure, passed, runChecks, type CheckOutcome } from "./checks.js";
+import { checksToRun, describeFailure, passed, runChecks, type CheckOutcome } from "./checks.js";
 import { reviewSection } from "./review.js";
 import { requireSeat, type SeatName } from "./seats.js";
 import { runAgentStep } from "./step.js";
 import type { GateKindModule } from "./gates.js";
 import type { GateKind } from "./types.js";
-import { readReviewBrief, runNotesInBranch } from "./workspace.js";
+import { filesChangedInWorktree, readReviewBrief, runNotesInBranch } from "./workspace.js";
 import type { StepCatalogue, WorkflowInput } from "./workflow-definition.js";
 import type { Publication, WorkflowContext } from "./workflow.js";
 
@@ -112,7 +112,11 @@ export function agentStepType(agents: ReadonlyMap<string, AgentModule>): StepTyp
   };
 }
 
-/** The Checks Step type: the Project's Checks in order; the first that fails sends the Run back to the Step it names. */
+/**
+ * The Checks Step type: the Project's Checks in order, or its Quick Checks when it has some and the change touches none of
+ * its Wide Paths (`checksToRun`); the first that fails sends the Run back to the Step it names. The commands get the Run's
+ * base as `FORGEQUOR_BASE_REF` (`origin/<Base branch>`).
+ */
 export const checksStepType: StepTypeModule = {
   type: "checks",
   exhausted: (_step, attempts) => `A Check still fails after ${attempts} ${attempts === 1 ? "attempt" : "attempts"}.`,
@@ -120,13 +124,18 @@ export const checksStepType: StepTypeModule = {
     const attempt = state.attempts + 1;
     // What an interrupted run of the Checks left is forgotten: they all run again.
     await ctx.records.clearChecks(attempt);
-    // One Run's Checks at a time: the wait is not part of a Check's timeout. A Project without Checks has nothing to wait for.
-    if (!ctx.project.checks.length) return done;
+    const { commands } = checksToRun(ctx.project, await filesChangedInWorktree(ctx.worktreePath, ctx.baseBranch));
+    // One Run's Checks at a time, Quick ones included: the wait is not part of a Check's timeout. Nothing to run, nothing to wait for.
+    if (!commands.length) return done;
     const release = await ctx.checksTurn();
     if (!release) return stop;
     let outcomes: CheckOutcome[];
     try {
-      outcomes = await runChecks(ctx.project.checks, ctx.worktreePath, { timeoutMs: ctx.checkTimeoutMs, signal: ctx.stop });
+      outcomes = await runChecks(commands, ctx.worktreePath, {
+        timeoutMs: ctx.checkTimeoutMs,
+        signal: ctx.stop,
+        env: { FORGEQUOR_BASE_REF: `origin/${ctx.baseBranch}` },
+      });
     } finally {
       release();
     }

@@ -259,6 +259,25 @@ export function readReviewBrief(worktreePath: string): string | null {
   return text.trim() ? text : null;
 }
 
+/**
+ * Every file the worktree changed against its Base branch, for the Checks' choice (`checksToRun`): committed on the
+ * branch, changed but not committed, and new files git does not ignore; a moved file counts at its old and its new
+ * path. Null when git cannot tell (the base ref missing...), so the caller can fail closed. Read-only.
+ */
+export async function filesChangedInWorktree(worktreePath: string, baseBranch: string): Promise<string[] | null> {
+  try {
+    const names = async (...args: string[]) => (await run("git", args, { cwd: worktreePath })).stdout.split("\0").filter(Boolean);
+    const files = [
+      ...(await names("diff", "--name-only", "--no-renames", "-z", `origin/${baseBranch}...HEAD`)),
+      ...(await names("diff", "--name-only", "--no-renames", "-z", "HEAD")),
+      ...(await names("ls-files", "--others", "--exclude-standard", "-z")),
+    ];
+    return [...new Set(files)].sort();
+  } catch {
+    return null;
+  }
+}
+
 /** The files the Run's branch changed against its Base branch (`git diff --name-only` read-only). Returns `[]` on a git error or a clean branch — never throws. */
 export async function changedFilesInRun(worktreePath: string, baseBranch: string): Promise<string[]> {
   try {

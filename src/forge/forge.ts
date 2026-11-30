@@ -95,6 +95,11 @@ export interface Forge {
   removeProject(projectId: number): Promise<void>;
   /** Replaces a Project's ordered Check commands (blank ones are dropped). Applies to Runs started afterwards. */
   setChecks(projectId: number, checks: string[]): Promise<Project>;
+  /**
+   * Replaces a Project's Quick Checks (blank ones dropped) and Wide Paths (each a path inside the repository, tidied; an
+   * InvalidInputError otherwise). Applies to Checks run afterwards. See `checksToRun`.
+   */
+  setQuickChecks(projectId: number, quick: { quickChecks: string[]; widePaths: string[] }): Promise<Project>;
   /** Replaces a Project's ordered setup commands (blank ones are dropped). A failing one opens an Escalation and the Developer never starts. */
   setSetup(projectId: number, commands: string[]): Promise<Project>;
   /** Sets how many Runs of a Project may work at once (at least 1). Raising it starts Queued Runs that now fit. */
@@ -272,7 +277,7 @@ export interface ForgeDeps {
 }
 
 const COLUMNS =
-  "id, name, local_path, remote_owner, remote_name, default_branch, checks, setup, max_concurrent_runs, art_direction_path, art_folder, skill_packs, " +
+  "id, name, local_path, remote_owner, remote_name, default_branch, checks, quick_checks, wide_paths, setup, max_concurrent_runs, art_direction_path, art_folder, skill_packs, " +
   "(SELECT count(*) FROM runs WHERE runs.project_id = projects.id AND runs.archived_at IS NOT NULL) AS archived_runs, removing_since";
 
 function toProject(r: Record<string, any>): Project {
@@ -284,6 +289,8 @@ function toProject(r: Record<string, any>): Project {
     remoteName: r.remote_name,
     defaultBranch: r.default_branch,
     checks: r.checks,
+    quickChecks: r.quick_checks,
+    widePaths: r.wide_paths,
     setup: r.setup,
     maxConcurrentRuns: r.max_concurrent_runs,
     artDirectionPath: r.art_direction_path,
@@ -1339,6 +1346,30 @@ export function createForge(deps: ForgeDeps): Forge {
       const { rows } = await pool.query(`UPDATE projects SET checks = $2 WHERE id = $1 RETURNING ${COLUMNS}`, [
         projectId,
         JSON.stringify(clean),
+      ]);
+      if (!rows[0]) throw new Error(`No Project ${projectId}.`);
+      return toProject(rows[0]);
+    },
+
+    async setQuickChecks(projectId, { quickChecks, widePaths }) {
+      const commands = quickChecks.map((c) => c.trim()).filter(Boolean);
+      const paths = [
+        ...new Set(
+          widePaths
+            .filter((p) => p.trim())
+            .map((p) => {
+              try {
+                return repositoryPath(p);
+              } catch (e: any) {
+                throw new InvalidInputError(e.message);
+              }
+            }),
+        ),
+      ];
+      const { rows } = await pool.query(`UPDATE projects SET quick_checks = $2, wide_paths = $3 WHERE id = $1 RETURNING ${COLUMNS}`, [
+        projectId,
+        JSON.stringify(commands),
+        JSON.stringify(paths),
       ]);
       if (!rows[0]) throw new Error(`No Project ${projectId}.`);
       return toProject(rows[0]);

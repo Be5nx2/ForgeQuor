@@ -56,6 +56,13 @@ const savers: Record<Section, (p: Project, d: Draft) => Promise<void>> = {
     p.checks = saved.checks;
     d.checks = [...saved.checks];
   },
+  async quickChecks(p, d) {
+    const saved = await putJson<Project>(`/api/projects/${p.id}/quick-checks`, { quickChecks: commandsOf(d.quickChecks), widePaths: commandsOf(d.widePaths) });
+    p.quickChecks = saved.quickChecks;
+    p.widePaths = saved.widePaths;
+    d.quickChecks = [...saved.quickChecks];
+    d.widePaths = [...saved.widePaths];
+  },
   async setup(p, d) {
     const saved = await putJson<Project>(`/api/projects/${p.id}/setup`, { setup: commandsOf(d.setup) });
     p.setup = saved.setup;
@@ -268,6 +275,24 @@ onMounted(load);
           <button class="btn btn-ghost" type="button" @click="removeRow(draft.checks, i)">Remove</button>
         </div>
         <div><button class="btn" type="button" @click="addRow(draft.checks)">+ Add Check</button></div>
+      </div>
+
+      <div class="field">
+        <span class="label">Quick Checks <span class="muted note">run instead of the Checks, unless the change touches a Wide Path; <code>$FORGEQUOR_BASE_REF</code> is the Run's base</span></span>
+        <div v-for="(_, i) in draft.quickChecks" :key="i" class="cmdrow">
+          <input v-model="draft.quickChecks[i]" type="text" class="mono" :aria-label="`Quick Check ${i + 1} of ${selected.name}`" placeholder="npx vitest run --changed $FORGEQUOR_BASE_REF --passWithNoTests" />
+          <button class="btn btn-ghost" type="button" @click="removeRow(draft.quickChecks, i)">Remove</button>
+        </div>
+        <div><button class="btn" type="button" @click="addRow(draft.quickChecks)">+ Add Quick Check</button></div>
+      </div>
+
+      <div class="field">
+        <span class="label">Wide Paths <span class="muted note">a file or folder whose change runs the Checks instead of the Quick Checks</span></span>
+        <div v-for="(_, i) in draft.widePaths" :key="i" class="cmdrow">
+          <input v-model="draft.widePaths[i]" type="text" class="mono" :aria-label="`Wide Path ${i + 1} of ${selected.name}`" placeholder="src/store/migrations" />
+          <button class="btn btn-ghost" type="button" @click="removeRow(draft.widePaths, i)">Remove</button>
+        </div>
+        <div><button class="btn" type="button" @click="addRow(draft.widePaths)">+ Add Wide Path</button></div>
       </div>
 
       <div class="field">

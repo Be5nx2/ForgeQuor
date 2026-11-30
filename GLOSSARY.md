@@ -52,6 +52,14 @@ _Avoid_: Agent files, scratch files, handoff files
 A command a **Project** declares to validate a **Run**'s **Deliverables** automatically; a **Run** cannot reach its final **Gate** while a **Check** fails.
 _Avoid_: Test, CI, validation
 
+**Quick Check**:
+A command a **Project** declares to run instead of its **Checks** when the change touches none of its **Wide Paths**, such as only the tests the change can break; it gets the **Run**'s base as `FORGEQUOR_BASE_REF`. A **Project** without any always runs its **Checks**.
+_Avoid_: Fast check, smoke test, affected tests
+
+**Wide Path**:
+A file or folder of a **Project**'s repository whose change can break more than the tests that import it (a migration, a Workflow YAML, a test harness, a dependency list): a change touching one runs the **Checks** instead of the **Quick Checks**.
+_Avoid_: Core path, risky path, critical file
+
 **Setup**:
 A command a **Project** declares to prepare a **Run**'s new worktree (installing dependencies, linking skills) before the **Developer** starts; a failing one opens an **Escalation** and the **Developer** never starts.
 _Avoid_: Bootstrap, install step, init

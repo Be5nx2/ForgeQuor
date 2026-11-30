@@ -4,6 +4,8 @@
 export interface ProjectFields {
   id: number;
   checks: string[];
+  quickChecks: string[];
+  widePaths: string[];
   setup: string[];
   maxConcurrentRuns: number;
   artDirectionPath: string;
@@ -14,6 +16,9 @@ export interface ProjectFields {
 /** What the human is editing for one Project: command lists as rows, one command per row. */
 export interface Draft {
   checks: string[];
+  /** Saved with `widePaths`, in one call (the "quickChecks" section). */
+  quickChecks: string[];
+  widePaths: string[];
   setup: string[];
   maxConcurrentRuns: number;
   artDirectionPath: string;
@@ -22,11 +27,13 @@ export interface Draft {
 }
 
 /** The independent saves a Project has; each maps to one API call. */
-export type Section = "checks" | "setup" | "concurrency" | "art" | "skillPacks";
+export type Section = "checks" | "quickChecks" | "setup" | "concurrency" | "art" | "skillPacks";
 
 export function draftOf(p: ProjectFields): Draft {
   return {
     checks: [...p.checks],
+    quickChecks: [...p.quickChecks],
+    widePaths: [...p.widePaths],
     setup: [...p.setup],
     maxConcurrentRuns: p.maxConcurrentRuns,
     artDirectionPath: p.artDirectionPath,
@@ -46,6 +53,7 @@ const sameList = (a: string[], b: string[]) => a.length === b.length && a.every(
 export function changedSections(p: ProjectFields, d: Draft): Section[] {
   const out: Section[] = [];
   if (!sameList(commandsOf(d.checks), p.checks)) out.push("checks");
+  if (!sameList(commandsOf(d.quickChecks), p.quickChecks) || !sameList(commandsOf(d.widePaths), p.widePaths)) out.push("quickChecks");
   if (!sameList(commandsOf(d.setup), p.setup)) out.push("setup");
   if (Number(d.maxConcurrentRuns) !== p.maxConcurrentRuns) out.push("concurrency");
   if (d.artDirectionPath !== p.artDirectionPath || d.artFolder !== p.artFolder) out.push("art");
