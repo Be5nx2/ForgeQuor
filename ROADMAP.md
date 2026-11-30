@@ -80,6 +80,24 @@ Small display fixes from Dogfood Notes #4, #5 and #8 (triaged 2026-11-29). `pol-
   - Blocked by: none
   - Acceptance: one detection rule (valid JSON → indented and highlighted, otherwise Markdown, plain text only for terminal output) in a tested front logic module; applied to Step attempt summaries, Reviewers' Remarks, Feedback and Gate evidence that is not already Markdown; Check output and errors stay as plain text; no HTML from an Agent is ever rendered unescaped (the existing Markdown component's rules); checked in a browser on a Run with a spec, a review and a Check.
 
+### Checks that scale with parallel Runs
+
+Runs #20 and #21 (2026-11-30) were slowed by each other: every Check ran the full `npm test` (about 13 workers each, one shared PostgreSQL) while the other Run's Developer ran the suite too. The suite went from about 92 s alone to 314 s with 45 tests timed out, a false red that sent the Developer of #20 to hunt a bug that did not exist. Runs #17 to #19, launched together, took 1 h 31 each in their Developer Step. Found while orchestrating; no spec.
+
+- [ ] `chk-01` **One full suite at a time**: Checks of parallel Runs never run at the same time on the machine, so a red Check always means a real failure.
+  - Spec: none (found while orchestrating, 2026-11-30)
+  - Blocked by: none
+  - Acceptance: Forgequor runs the Checks of one Run at a time, across every Project and Run; a Run whose Checks wait shows that it is waiting for another Run's Checks (which one) in its Live events and Run detail; the wait does not count against the Check timeout; a stopped or abandoned Run leaves the queue at once and frees its turn; a restart of Forgequor loses no Run (a waiting Check is started again); Forge tests with two Runs reaching their Checks together (the second starts only when the first ends, a stop while waiting, a stop while running frees the turn).
+- [ ] `chk-02` **Quick Checks on each attempt, full Checks once before publishing**: the Developer's loop only runs the tests its change can break, and the whole suite runs once before the pull request opens.
+  - Spec: none (found while orchestrating, 2026-11-30)
+  - Blocked by: `chk-01`
+  - Acceptance: a Project declares Quick Checks besides its Checks (editable like them; empty means today's behaviour, every Check on each attempt); every Check and Setup command gets the Run's base as `FORGEQUOR_BASE_REF` (the freshly fetched Base branch, or the default branch), so a Quick Check can be `npx vitest run --changed $FORGEQUOR_BASE_REF`; the `checks` Step runs the Quick Checks when the Project has some; the built-in Workflows (`developer`, `bugfix`, `feature`) gain a full Checks Step before publishing, which runs the Checks, one Run at a time (`chk-01`), sends a failure back to the Developer under the same `max_attempts`, and is skipped when the Project has no Quick Checks (the Checks already ran); `GLOSSARY.md` gains **Quick Check** and the rule "a Run cannot reach its final Gate while a Check fails" still holds; the Forgequor Project is set to `npm run typecheck` + `npx vitest run --changed $FORGEQUOR_BASE_REF` as Quick Checks; Forge tests (Quick then full Checks, a full Check failing after green Quick Checks goes back to the Developer, a Project without Quick Checks unchanged, the variable reaching the command), checked on a real Run.
+  - Known limit: `--changed` only follows imports, so a change to a migration, a Workflow YAML or a Skill may pass its Quick Checks and fail only at the full Checks; a change to `src/forge/forge.ts` still selects about half the suite (49 and 56 of 88 test files for Runs #20 and #21).
+- [ ] `chk-03` **The Developer runs the tests it needs**: while it works, the Developer runs the test files its change touches, not the whole suite, which the Checks run for it.
+  - Spec: none (found while orchestrating, 2026-11-30)
+  - Blocked by: none
+  - Acceptance: the Developer's instructions (the `bugfixer` agent of the `bugfix` Workflow included) say to run the test files related to the change (and the Project's Quick Checks when it has some) and to leave the full suite to the Checks, unless the task is about the suite itself; they say that a Check failing only on timeouts under load is reported as such instead of being debugged as a regression; the Run #20 log (12 test runs, one of `tests/forge/ tests/http/ tests/web/` in full) is the reference example; checked on a real Run by counting its full-suite runs.
+
 ## Icebox
 
 - Child Runs: a feature Run splitting its spec into one Run per ticket (ADR 0001).
