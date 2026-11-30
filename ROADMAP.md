@@ -51,6 +51,10 @@ A Run launched on Autopilot has an Orchestrator (a Seat, Claude Opus by default,
   - Spec: `docs/specs/autopilot.md`; Dogfood Note #6
   - Blocked by: none
   - Acceptance: the Reviewers' instructions and the Orchestrator's final Gate instructions name the criterion explicitly (a unit test must not open a network connection, wait on real time, or write outside a temporary folder; a test that only passes because a remote is missing counts); the Orchestrator rejects with Feedback naming the test when the review evidence shows one, or hands back when unsure; a scripted Orchestrator test where the evidence holds such a test ends in a rejection; the case of Run #9 (a real `git ls-remote` over SSH in `tests/forge/workspace.test.ts`, fixed by hand in #78) is the reference example. A Check that runs the suite with no network is the stronger option, kept in the Icebox with the Verifier Agent.
+- [ ] `ap-11` **Pull request titles follow the Project's commit conventions**: the Developer titles the pull request after the Project's own conventions, so a squash-merge lands a proper commit on the base branch (#81, #82 and #83 landed under the Run's title as typed).
+  - Spec: none; design settled in the grilling of Run #14
+  - Blocked by: none
+  - Acceptance: the Developer writes one line to `.forgequor/pr-title.md`, derived from the Project (CLAUDE.md, AGENTS.md, CONTRIBUTING.md, recent git log), cleared at each new Iteration like the Review Brief; the publish Step uses it when it is one non-empty line of at most 72 characters, else the Run's title; a later Iteration that writes a new title updates the pull request through the code host; Forgequor never hard-codes a convention; tests with the fake Runner and the fake code host.
 
 ### Polish: Dogfood export of 2026-11-29
 
