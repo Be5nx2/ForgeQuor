@@ -594,6 +594,8 @@ describe("tests that leave their sandbox (ap-09)", () => {
     for (const words of ["network", "real time", "temporary folder", "only passes because a remote is missing", "Verdict: changes requested", "naming the test"]) {
       expect(reviewer.instructions).toContain(words);
     }
+    // What the suite legitimately does is said to be fine, so a Reviewer does not reject it.
+    for (const allowed of ["local bare remote", "test database", "bounded poll", "opt-in smoke tests"]) expect(reviewer.instructions).toContain(allowed);
   });
 
   it("tells the Orchestrator at every final Gate, Directives or not, to reject such a test by name or hand back when unsure", async () => {

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type pg from "pg";
 import { createForge, type Forge, type ForgeDeps, type Project, type RunDetail } from "../../src/forge/forge.js";
-import { parseConsolidation, parseReview, recommendationOf, reviewNote } from "../../src/forge/review.js";
+import { consolidatorInstructions, parseConsolidation, parseReview, recommendationOf, reviewNote, SANDBOXED_TESTS_RULE } from "../../src/forge/review.js";
 import { seatSettingsFromEnv } from "../../src/forge/seats.js";
 import type { StepRequest, StepResult } from "../../src/runner/runner.js";
 import { createTestDatabase } from "../harness/database.js";
@@ -835,5 +835,13 @@ describe("parseConsolidation", () => {
 
   it("still tells a Reviewer that disagreement is not its to give", () => {
     expect(parseReview("Summary: x.\n\nRecommendation: y.\n\nVerdict: disagreement")).toMatchObject({ problem: expect.stringContaining('"pass" or "changes requested"') });
+  });
+});
+
+describe("the Consolidator and tests that leave their sandbox (ap-09)", () => {
+  it("never drops such a remark as a preference, and is given the rule", () => {
+    const text = consolidatorInstructions(".forgequor/review.md");
+    expect(text).toContain("leaves its sandbox is never a preference");
+    expect(text).toContain(SANDBOXED_TESTS_RULE);
   });
 });
