@@ -1,6 +1,6 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { commitLeftovers, REVIEW_BRIEF_FILE, RUN_NOTES_DIR } from "./workspace.js";
+import { commitLeftovers, PR_TITLE_FILE, REVIEW_BRIEF_FILE, RUN_NOTES_DIR } from "./workspace.js";
 import { describeFailure, passed, runChecks } from "./checks.js";
 import { REVIEW_REASON_PREFIX } from "./review.js";
 import { planOf } from "./architect.js";
@@ -16,7 +16,7 @@ export const DEVELOPER_INSTRUCTIONS = `You are the Developer on a Forgequor Run.
 - Implement the task, following the repository's own conventions and instructions.
 - Commit your work on the current branch as you go, using Conventional Commits ("type(scope): subject"); a commit body is at most 5 lines.
 - Never commit the ${RUN_NOTES_DIR}/ folder: it holds Run Notes and is ignored by git.
-- When you are done, write the Review Brief to ${REVIEW_BRIEF_FILE}: what the change does, where the reviewer should look closely, and what to test.`;
+- When you are done, write the Review Brief to ${REVIEW_BRIEF_FILE}: what the change does, where the reviewer should look closely, and what to test. Also write one line to ${PR_TITLE_FILE}: the pull request title, derived from the Project's own conventions (CLAUDE.md, AGENTS.md, CONTRIBUTING.md, recent git log), at most 72 characters.`;
 
 /** What the Developer is told when it works on a bug: the same Developer, in bug-fixing mode. */
 export const BUGFIX_INSTRUCTIONS = `${DEVELOPER_INSTRUCTIONS}
@@ -84,8 +84,11 @@ export const developerAgent: AgentModule = {
       }
       await records.markSetupDone();
     }
-    // The previous Iteration's Review Brief must not be posted again as this one's.
-    if (run.iteration > 1 && attempt.number === 1) rmSync(join(worktreePath, REVIEW_BRIEF_FILE), { force: true });
+    // The previous Iteration's Review Brief and PR title must not carry over into the new Iteration.
+    if (run.iteration > 1 && attempt.number === 1) {
+      rmSync(join(worktreePath, REVIEW_BRIEF_FILE), { force: true });
+      rmSync(join(worktreePath, PR_TITLE_FILE), { force: true });
+    }
     return true;
   },
   async prompt(ctx, attempt) {

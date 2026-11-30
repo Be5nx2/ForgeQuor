@@ -62,6 +62,8 @@ export async function inspectRepository(path: string): Promise<RepositoryFacts> 
 export const RUN_NOTES_DIR = ".forgequor";
 /** Where the Developer writes the Review Brief, relative to the worktree. */
 export const REVIEW_BRIEF_FILE = `${RUN_NOTES_DIR}/review-brief.md`;
+/** Where the Developer writes the pull request title (one line, ≤72 chars), relative to the worktree. */
+export const PR_TITLE_FILE = `${RUN_NOTES_DIR}/pr-title.md`;
 
 async function gitOrThrow(cwd: string, ...args: string[]): Promise<string> {
   try {
@@ -265,6 +267,19 @@ export async function changedFilesInRun(worktreePath: string, baseBranch: string
   } catch {
     return [];
   }
+}
+
+/**
+ * The pull request title the Developer wrote, or null when the file is absent, blank, has more than one
+ * non-empty line, or the line exceeds 72 characters.
+ */
+export function readPrTitle(worktreePath: string): string | null {
+  const file = join(worktreePath, PR_TITLE_FILE);
+  if (!existsSync(file)) return null;
+  const lines = readFileSync(file, "utf8").split("\n").map((l) => l.trim()).filter((l) => l.length > 0);
+  if (lines.length !== 1) return null;
+  const line = lines[0]!;
+  return line.length <= 72 ? line : null;
 }
 
 /** A repository-relative path, tidied: no leading or trailing slash. Throws when it is empty, absolute or climbs out of the repository. */

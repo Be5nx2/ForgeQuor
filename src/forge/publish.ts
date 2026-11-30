@@ -1,4 +1,4 @@
-import { pushBranch } from "./workspace.js";
+import { pushBranch, readPrTitle } from "./workspace.js";
 import type { CodeHost } from "../codehost/codehost.js";
 import type { WorkflowContext } from "./workflow.js";
 
@@ -15,6 +15,7 @@ export type PublishContext = Pick<WorkflowContext, "run" | "project" | "worktree
 export async function publishPullRequest(ctx: PublishContext, brief: () => string): Promise<{ number: number; url: string } | null> {
   const { run, project, worktreePath, branch, baseBranch, records } = ctx;
   await pushBranch(worktreePath, branch);
+  const derivedTitle = readPrTitle(worktreePath);
   let pr = run.prNumber ? { number: run.prNumber, url: run.prUrl! } : null;
   if (!pr) {
     pr = await ctx.codeHost.openPullRequest({
@@ -22,11 +23,13 @@ export async function publishPullRequest(ctx: PublishContext, brief: () => strin
       repo: project.remoteName,
       base: baseBranch,
       head: branch,
-      title: run.title,
+      title: derivedTitle ?? run.title,
       body: `${run.task}\n\n---\nForgequor Run #${run.id}`,
     });
     await records.recordPullRequest(pr.number, pr.url);
     ctx.changed();
+  } else if (derivedTitle) {
+    await ctx.codeHost.updatePullRequest({ owner: project.remoteOwner, repo: project.remoteName, number: pr.number, title: derivedTitle });
   }
   if (!(await ctx.stillRunning())) {
     // Abandoned while the pull request was being opened: it may not have seen it, so close it here.

@@ -28,4 +28,6 @@ export interface CodeHost {
   deleteBranch(input: { owner: string; repo: string; branch: string }): Promise<void>;
   /** Reads whether a pull request is still open, was merged, or was closed without merging. */
   pullRequestState(input: { owner: string; repo: string; number: number }): Promise<PullRequestState>;
+  /** Updates the title of an existing pull request. */
+  updatePullRequest(input: { owner: string; repo: string; number: number; title: string }): Promise<void>;
 }
