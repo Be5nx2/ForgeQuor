@@ -358,3 +358,59 @@ export async function changesBetween(worktreePath: string, before: WorktreeSnaps
   }
   return [...changed].sort();
 }
+
+/** The trailer that marks a commit as the squash of one branch by a `combine` Run, so a restarted Run knows what is done. */
+export const COMBINED_BRANCH_TRAILER = "Combined-Branch";
+
+/** The branches already squashed into the worktree's branch since `baseBranch`, oldest first (read from their trailer). */
+export async function combinedBranches(worktreePath: string, baseBranch: string): Promise<string[]> {
+  const out = await gitOrThrow(worktreePath, "log", "--reverse", `--format=%(trailers:key=${COMBINED_BRANCH_TRAILER},valueonly)`, `origin/${baseBranch}..HEAD`);
+  return out.split("\n").map((l) => l.trim()).filter(Boolean);
+}
+
+/**
+ * Squash-merges `origin/<branch>` into the worktree, leaving the result staged and uncommitted. Returns the files left
+ * in conflict (empty when it applied cleanly). The worktree must be clean.
+ */
+export async function squashBranch(worktreePath: string, branch: string): Promise<string[]> {
+  const applied = (await git(worktreePath, "merge", "--squash", "--no-commit", `origin/${branch}`)) !== null;
+  const conflicts = await unmergedFiles(worktreePath);
+  // A merge that failed with nothing in conflict (no such ref, unrelated histories) is no squash at all: never record it as applied.
+  if (!applied && !conflicts.length) throw new Error(`git merge --squash origin/${branch} failed with no conflict to resolve.`);
+  return conflicts;
+}
+
+/** Files git still holds in conflict in the worktree. */
+export async function unmergedFiles(worktreePath: string): Promise<string[]> {
+  return (await gitOrThrow(worktreePath, "diff", "--name-only", "--diff-filter=U")).split("\n").filter(Boolean);
+}
+
+/** Of `files`, those that still hold conflict markers. */
+export function filesWithConflictMarkers(worktreePath: string, files: string[]): string[] {
+  return files.filter((f) => {
+    const path = join(worktreePath, f);
+    return existsSync(path) && /^(<<<<<<<|>>>>>>>) /m.test(readFileSync(path, "utf8"));
+  });
+}
+
+/** Commits everything staged or changed as the squash of `branch`, with its trailer (an empty commit when nothing changed). */
+export async function commitSquash(worktreePath: string, branch: string, message: string): Promise<void> {
+  await gitOrThrow(worktreePath, "add", "-A");
+  await gitOrThrow(worktreePath, "commit", "-q", "--allow-empty", "-m", message, "-m", `${COMBINED_BRANCH_TRAILER}: ${branch}`);
+}
+
+/** Puts the worktree back at its last commit, dropping a squash that could not be finished. */
+export async function dropSquash(worktreePath: string): Promise<void> {
+  await gitOrThrow(worktreePath, "reset", "-q", "--hard", "HEAD");
+  await gitOrThrow(worktreePath, "clean", "-q", "-fd", "-e", RUN_NOTES_DIR);
+}
+
+/** What `origin/<branch>` changes against `origin/<baseBranch>`, file by file (`git diff --stat`). */
+export async function branchDiffStat(repoRoot: string, branch: string, baseBranch: string): Promise<string> {
+  return gitOrThrow(repoRoot, "diff", "--stat", `origin/${baseBranch}...origin/${branch}`);
+}
+
+/** The subjects of the commits `origin/<branch>` has and `origin/<baseBranch>` has not, oldest first. */
+export async function branchCommitSubjects(repoRoot: string, branch: string, baseBranch: string): Promise<string[]> {
+  return (await gitOrThrow(repoRoot, "log", "--reverse", "--format=%s", `origin/${baseBranch}..origin/${branch}`)).split("\n").filter(Boolean);
+}

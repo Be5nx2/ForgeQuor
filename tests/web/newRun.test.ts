@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { baseBranchToSend, freshen, gatesSentence, oneAtATime, previewOf, quotaHint, type QuotaFigures } from "../../web/src/newRun.js";
+import { baseBranchToSend, combineProblem, freshen, gatesSentence, moveBranch, oneAtATime, previewOf, quotaHint, toggleBranch, type QuotaFigures } from "../../web/src/newRun.js";
 import type { WorkflowOption } from "../../src/forge/types.js";
 
 const yaml = (name: string) => readFileSync(`src/forge/workflows/${name}.yaml`, "utf8");
@@ -177,5 +177,25 @@ describe("freshen", () => {
       console.warn = warn;
     }
     expect(reads).toBe(0);
+  });
+});
+
+describe("the branches a combine Run squashes", () => {
+  it("adds a picked branch at the end and drops an unpicked one, keeping the order", () => {
+    expect(toggleBranch(["a", "b"], "c")).toEqual(["a", "b", "c"]);
+    expect(toggleBranch(["a", "b", "c"], "b")).toEqual(["a", "c"]);
+  });
+
+  it("moves a branch up or down, and leaves the ends as they are", () => {
+    expect(moveBranch(["a", "b", "c"], "c", -1)).toEqual(["a", "c", "b"]);
+    expect(moveBranch(["a", "b", "c"], "a", 1)).toEqual(["b", "a", "c"]);
+    expect(moveBranch(["a", "b", "c"], "a", -1)).toEqual(["a", "b", "c"]);
+    expect(moveBranch(["a", "b", "c"], "c", 1)).toEqual(["a", "b", "c"]);
+  });
+
+  it("says what is missing before a combine Run can start", () => {
+    expect(combineProblem([])).toBe("Pick at least 2 branches to combine.");
+    expect(combineProblem(["a"])).toBe("Pick at least 2 branches to combine.");
+    expect(combineProblem(["a", "b"])).toBeNull();
   });
 });

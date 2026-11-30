@@ -236,15 +236,17 @@ export async function createServer(deps: {
       state: req.query.state || undefined,
     }),
   );
-  app.post<{ Body: { projectId?: number; task?: string; title?: string; trackerRef?: string; workflow?: string; assets?: AssetRequest[]; review?: ReviewMode; seats?: SeatSettings; baseBranch?: unknown; autopilot?: AutopilotInput } }>(
+  app.post<{ Body: { projectId?: number; task?: string; title?: string; trackerRef?: string; workflow?: string; assets?: AssetRequest[]; review?: ReviewMode; seats?: SeatSettings; baseBranch?: unknown; autopilot?: AutopilotInput; branches?: unknown; branchName?: unknown } }>(
     "/api/runs",
     async (req, reply) => {
-      const { projectId, task, title, trackerRef, workflow, assets, review, seats, baseBranch, autopilot } = req.body ?? {};
-      // An `assets` Run takes Asset Requests instead of a task; the Forge core says what is wrong with them.
-      if (!projectId || (!task?.trim() && !assets)) return reply.code(400).send({ error: "projectId and a task (or Asset Requests) are required." });
+      const { projectId, task, title, trackerRef, workflow, assets, review, seats, baseBranch, autopilot, branches, branchName } = req.body ?? {};
+      // An `assets` Run takes Asset Requests instead of a task, a `combine` Run branches; the Forge core says what is wrong with them.
+      if (!projectId || (!task?.trim() && !assets && !branches)) return reply.code(400).send({ error: "projectId and a task (or Asset Requests, or branches) are required." });
+      if (branches !== undefined && (!Array.isArray(branches) || branches.some((b) => typeof b !== "string"))) return reply.code(400).send({ error: "branches must be a list of branch names." });
+      if (branchName !== undefined && branchName !== null && typeof branchName !== "string") return reply.code(400).send({ error: "branchName must be a branch name." });
       if (baseBranch !== undefined && baseBranch !== null && typeof baseBranch !== "string") return reply.code(400).send({ error: "baseBranch must be a branch name." });
       try {
-        return reply.code(201).send(await deps.forge.startRun({ projectId, task, title, trackerRef, workflow, assets, review, seats, baseBranch, autopilot }));
+        return reply.code(201).send(await deps.forge.startRun({ projectId, task, title, trackerRef, workflow, assets, review, seats, baseBranch, autopilot, branches: branches as string[] | undefined, branchName: (branchName as string | null | undefined) ?? undefined }));
       } catch (e: any) {
         if (e instanceof InvalidBaseBranchError) return reply.code(400).send({ error: e.message });
         if (e instanceof InvalidSeatError || e instanceof InvalidAutopilotError) return reply.code(400).send({ error: e.message });

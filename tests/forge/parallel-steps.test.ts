@@ -190,7 +190,8 @@ describe("read-only Steps whose needs are met", () => {
     expect(runner.steps.map(instructionsOf).sort()).toEqual(["lookerA", "lookerB"]);
     expect(stepsOf(r)).toEqual(["a:done:1", "b:done:1", "review:running:0"]);
     expect(r.gates).toMatchObject([{ kind: "final", stepId: "review" }]);
-    expect(r.attempts.map((a) => [a.stepId, a.status])).toEqual([["a", "succeeded"], ["b", "succeeded"]]);
+    // Started together, they record their attempts in whichever order the database takes them.
+    expect(r.attempts.map((a) => [a.stepId, a.status]).sort()).toEqual([["a", "succeeded"], ["b", "succeeded"]]);
   });
 
   it("send back only the Step that rejects, never its running sibling", async () => {

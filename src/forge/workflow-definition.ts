@@ -16,8 +16,8 @@ export function loadBuiltInWorkflow(name: string, catalogue: StepCatalogue = DEF
 }
 
 /** What a Run can be given: by the human at launch, or by a Step that produces it. */
-export type WorkflowInput = "task" | "assets" | "review";
-const INPUTS: readonly WorkflowInput[] = ["task", "assets", "review"];
+export type WorkflowInput = "task" | "assets" | "review" | "branches";
+const INPUTS: readonly WorkflowInput[] = ["task", "assets", "review", "branches"];
 /** The inputs a Step's `when` can test: those a Run may or may not have. The review mode is always there. */
 const WHEN_INPUTS: readonly WorkflowInput[] = ["task", "assets"];
 
@@ -25,8 +25,8 @@ export const REVIEW_MODES: readonly ReviewMode[] = ["solo", "duo"];
 /** The mode a Workflow that takes the `review` input defaults to when it does not say. */
 export const DEFAULT_REVIEW_MODE: ReviewMode = "solo";
 
-export type StepType = "agent" | "conversation" | "checks" | "gate" | "publish" | "artist" | "review";
-const STEP_TYPES: readonly StepType[] = ["agent", "conversation", "checks", "gate", "publish", "artist", "review"];
+export type StepType = "agent" | "conversation" | "checks" | "gate" | "publish" | "artist" | "review" | "combine";
+const STEP_TYPES: readonly StepType[] = ["agent", "conversation", "checks", "gate", "publish", "artist", "review", "combine"];
 
 /** The Gate kinds a Workflow can place; Escalations are opened by Forgequor, never declared. */
 export type WorkflowGateKind = Exclude<GateKind, "escalation" | "review">;
