@@ -8,7 +8,7 @@ import { approveAllOf, draftsFor, gateSummary, isComplete, verdictsOf, waitingKe
 import { accumulate, groupThinking, type LiveKind } from "../liveEventsGrouping";
 import { autopilotMeta, canTakeOver, handBackText, signature } from "../autopilot";
 import { classifySummary, indentedIfJson } from "../attemptSummary";
-import { gateTitle, railOf, runnerLabel, resolveSelection, stepViewOf } from "../runDetail";
+import { gateTitle, orchestratorDeciding, railOf, runnerLabel, resolveSelection, stepViewOf } from "../runDetail";
 import AssetGallery from "../components/AssetGallery.vue";
 import ConversationReply from "../components/ConversationReply.vue";
 import ErrorState from "../components/ErrorState.vue";
@@ -89,6 +89,11 @@ function select(key: string) {
 }
 
 const openGates = computed(() => run.value?.gates.filter((g) => !g.decidedAt) ?? []);
+const gateDeciding = (g: (typeof openGates.value)[number]) => !!run.value && orchestratorDeciding(g, run.value);
+const headerStatus = computed(() => {
+  if (run.value && openGates.value.some((g) => gateDeciding(g))) return { kind: "waiting" as const, glyph: "●" as const, label: "The Orchestrator is deciding…" };
+  return run.value ? runStatus(run.value.state) : runStatus("running");
+});
 const stepName = (stepId: string | null) => rail.value.find((r) => r.key === stepId)?.label ?? null;
 /** The Step labelled in the Gate bar's link: shown only when it is not the Step in view. */
 const gateElsewhere = (stepId: string | null) => (stepId && stepId !== selected.value && rail.value.some((r) => r.key === stepId) ? stepId : null);
@@ -161,7 +166,7 @@ onUnmounted(() => stopFollowing?.());
         </div>
       </div>
       <div class="head-side">
-        <StatusChip :status="runStatus(run.state)" />
+        <StatusChip :status="headerStatus" />
         <button v-if="canTakeOver(run)" type="button" class="btn" :disabled="takingOver" @click="takeOver">Take over</button>
         <button v-if="!OVER.includes(run.state) && !openGates.some((g) => g.actions.includes('abandon'))" type="button" class="btn btn-danger" :disabled="abandoning" @click="abandon">Abandon Run</button>
       </div>
@@ -182,6 +187,10 @@ onUnmounted(() => stopFollowing?.());
     <div v-if="openGates.length" class="gates" role="region" aria-label="Gate actions">
       <div v-for="g in openGates" :key="g.id" class="gate">
         <div class="why">
+          <div v-if="gateDeciding(g)" class="deciding-banner">
+            <StatusChip :status="{ kind: 'waiting', glyph: '●', label: 'The Orchestrator is deciding…' }" />
+            <span class="badge autopilot-badge">Autopilot</span>
+          </div>
           <strong>{{ gateTitle(g) }}</strong>
           <template v-if="g === openAssetGate">
             {{ summary.assets }}. You give one Verdict per Asset; the Artist redoes only the rejected ones.
@@ -191,7 +200,10 @@ onUnmounted(() => stopFollowing?.());
           <button v-if="gateElsewhere(g.stepId)" type="button" class="link" @click="select(gateElsewhere(g.stepId)!)">Show the {{ stepName(g.stepId) }} Step</button>
           <details v-if="g.evidence && !stepName(g.stepId)"><summary>Evidence</summary><pre>{{ g.evidence }}</pre></details>
         </div>
-        <GateActions :gate="g" :held="g.kind === 'spec' ? specFeedback : undefined" :judge="g === openAssetGate ? judge : undefined" @decided="load" />
+        <div class="gate-decide">
+          <p v-if="gateDeciding(g)" class="muted deciding-note">You may still decide — your choice wins.</p>
+          <GateActions :gate="g" :held="g.kind === 'spec' ? specFeedback : undefined" :judge="g === openAssetGate ? judge : undefined" @decided="load" />
+        </div>
       </div>
     </div>
 
@@ -369,6 +381,9 @@ h1 { font: 700 var(--fs-xl)/1.2 var(--font-brand); letter-spacing: 0.03em; }
 .gate strong { font: 700 var(--fs-sm) var(--font-brand); letter-spacing: 0.06em; color: var(--molten-gold); display: block; margin-bottom: 2px; text-transform: uppercase; }
 .link { background: none; border: 0; padding: 0; margin-left: var(--sp-2); color: var(--link); font: inherit; font-size: var(--fs-xs); cursor: pointer; text-decoration: underline; }
 .gate details { font-size: var(--fs-xs); }
+.gate-decide { display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-2); }
+.deciding-banner { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+.deciding-note { font-size: var(--fs-xs); }
 
 .layout { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: var(--sp-6); align-items: start; }
 .panel { background: linear-gradient(180deg, rgb(23 40 61 / 0.85), rgb(16 29 45 / 0.85)); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); padding: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-5); box-shadow: 0 0 0 1px rgb(56 189 248 / 0.06), 0 12px 40px rgb(0 0 0 / 0.35); min-width: 0; }

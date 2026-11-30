@@ -27,6 +27,24 @@ describe("nowOf", () => {
     const d: NowInput = { steps: [{ id: "g", detail: "conversation", status: "running", attempts: 0 }], gates: [{ kind: "conversation", decidedAt: null }] };
     expect(nowOf(run("waiting"), d)).toEqual({ text: "Conversation", sub: "Conversation Gate" });
   });
+
+  it("says 'The Orchestrator is deciding…' when it has a running orchestrator attempt for the gate's Step", () => {
+    const d: NowInput = {
+      steps: [{ id: "final", detail: "final", status: "running", attempts: 0 }],
+      gates: [{ kind: "final", decidedAt: null, stepId: "final" }],
+      attempts: [{ step: "orchestrator", stepId: "final", status: "running" }],
+    };
+    expect(nowOf(run("waiting"), d)).toEqual({ text: "The Orchestrator is deciding…", sub: "Final Gate" });
+  });
+
+  it("still says the gate label when no orchestrator attempt runs for it", () => {
+    const d: NowInput = {
+      steps: [{ id: "final", detail: "final", status: "running", attempts: 0 }],
+      gates: [{ kind: "final", decidedAt: null, stepId: "final" }],
+      attempts: [{ step: "developer", stepId: "final", status: "running" }],
+    };
+    expect(nowOf(run("waiting"), d)).toEqual({ text: "Final", sub: "Final Gate" });
+  });
   it("says a queued Run waits for a slot and a merged one shows its pull request", () => {
     expect(nowOf(run("queued")).text).toBe("waiting for a free slot");
     expect(nowOf({ state: "merged", prNumber: 56, resumeAt: null }).text).toBe("pull request #56");

@@ -37,7 +37,8 @@ export const gateAction = (kind: GateKind) => (kind === "conversation" ? "Answer
 /** The part of a Run's detail the "Now" cell reads. */
 export interface NowInput {
   steps: { status: string; id: string; detail: string | null; attempts: number }[];
-  gates: { decidedAt: string | null; kind: GateKind }[];
+  gates: { decidedAt: string | null; kind: GateKind; stepId?: string | null }[];
+  attempts?: { step: string; stepId: string | null; status: string }[];
 }
 
 export interface Now {
@@ -63,7 +64,13 @@ export function nowOf(run: { state: RunState; prNumber: number | null; resumeAt:
   if (!step) return { text: "", sub: "" };
   const text = capitalize(step.detail ?? step.id);
   const gate = detail!.gates.find((g) => !g.decidedAt);
-  if (run.state === "waiting" && gate) return { text, sub: gateLabel(gate.kind) };
+  if (run.state === "waiting" && gate) {
+    const deciding = gate.stepId != null && detail!.attempts?.some(
+      (a) => a.step === "orchestrator" && a.status === "running" && a.stepId === gate.stepId,
+    );
+    if (deciding) return { text: "The Orchestrator is deciding…", sub: gateLabel(gate.kind) };
+    return { text, sub: gateLabel(gate.kind) };
+  }
   if (run.state === "paused") return { text, sub: run.resumeAt ? `Quota, resumes ${clock(run.resumeAt)}` : "Quota used up" };
   return { text, sub: step.attempts ? `attempt ${step.attempts + 1}` : "" };
 }
