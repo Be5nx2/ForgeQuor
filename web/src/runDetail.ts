@@ -82,11 +82,15 @@ export function railOf(run: RunDetail): RailItem[] {
     const gate = openGateMap.get(step.id);
     const waiting = !!gate;
     const deciding = gate ? orchestratorDeciding(gate, run) : false;
+    // Checks run one Run at a time across Forgequor: a running Checks Step may be waiting for another Run's.
+    const queued = step.type === "checks" && step.status === "running" && run.checksWaitingFor !== null;
     const status: Status = deciding
       ? { kind: "waiting", glyph: "●", label: "The Orchestrator is deciding…" }
       : waiting
         ? { kind: "waiting", glyph: "●", label: "Waiting for you" }
-        : stepStatus(step.status);
+        : queued
+          ? { kind: "waiting", glyph: "●", label: `Waiting for Run #${run.checksWaitingFor}'s Checks` }
+          : stepStatus(step.status);
     const notes = [`Iteration ${step.iteration}`, ...(step.attempts > 1 ? [pass(step.attempts)] : [])];
     items.push({
       key: step.id,

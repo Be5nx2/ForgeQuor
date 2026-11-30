@@ -313,6 +313,8 @@ export interface RunDetail extends Run {
   conversation: ConversationTurn[];
   attempts: StepAttempt[];
   checks: CheckResult[];
+  /** While its Checks wait for their turn, the Run whose Checks are running now (one Run at a time); null otherwise. */
+  checksWaitingFor: number | null;
   gates: Gate[];
 }
 
