@@ -15,6 +15,13 @@ export interface Project {
   remoteName: string;
   defaultBranch: string;
   checks: string[];
+  /**
+   * Commands run instead of the Checks on each attempt, unless the change touches a Wide Path (empty: the Checks always
+   * run). They get the Run's base as `FORGEQUOR_BASE_REF`, e.g. `npx vitest run --changed $FORGEQUOR_BASE_REF`.
+   */
+  quickChecks: string[];
+  /** Repository paths (a file, or a folder and everything under it) whose change makes the Checks run instead of the Quick Checks. */
+  widePaths: string[];
   /** Commands run in a Run's new worktree, in order, before the Developer. */
   setup: string[];
   maxConcurrentRuns: number;

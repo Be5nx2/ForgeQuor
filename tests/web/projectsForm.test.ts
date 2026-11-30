@@ -4,6 +4,8 @@ import { changedSections, commandsOf, draftOf, projectSubtitle, selectProject, s
 const project = {
   id: 1,
   checks: ["npm test"],
+  quickChecks: ["npm run quick"],
+  widePaths: ["db"],
   setup: ["npm ci"],
   maxConcurrentRuns: 2,
   artDirectionPath: "docs/ART.md",
@@ -28,8 +30,22 @@ describe("changedSections", () => {
     d.artFolder = "art";
     d.maxConcurrentRuns = 3;
     d.setup = ["npm ci", "npm run gen"];
+    d.widePaths = ["db", "package.json"];
     d.checks = [];
-    expect(changedSections(project, d)).toEqual(["checks", "setup", "concurrency", "art", "skillPacks"]);
+    expect(changedSections(project, d)).toEqual(["checks", "quickChecks", "setup", "concurrency", "art", "skillPacks"]);
+  });
+
+  it("saves the Quick Checks and the Wide Paths together, when either changes, ignoring blank rows", () => {
+    const quick = draftOf(project);
+    quick.quickChecks = ["npm run quick", " "];
+    expect(changedSections(project, quick)).toEqual([]);
+    quick.quickChecks = [];
+    expect(changedSections(project, quick)).toEqual(["quickChecks"]);
+    const wide = draftOf(project);
+    wide.widePaths = [" db "];
+    expect(changedSections(project, wide)).toEqual([]);
+    wide.widePaths = ["src"];
+    expect(changedSections(project, wide)).toEqual(["quickChecks"]);
   });
 
   it("does not share its lists with the project", () => {

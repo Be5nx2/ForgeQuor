@@ -97,6 +97,19 @@ export async function createServer(deps: {
     }
   });
 
+  app.put<{ Params: { id: string }; Body: { quickChecks?: unknown; widePaths?: unknown } }>("/api/projects/:id/quick-checks", async (req, reply) => {
+    const { quickChecks, widePaths } = req.body ?? {};
+    const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every((c) => typeof c === "string");
+    if (!strings(quickChecks) || !strings(widePaths)) {
+      return reply.code(400).send({ error: "quickChecks must be a list of commands and widePaths a list of paths." });
+    }
+    try {
+      return await deps.forge.setQuickChecks(Number(req.params.id), { quickChecks, widePaths });
+    } catch (e: any) {
+      return reply.code(e instanceof InvalidInputError ? 400 : 404).send({ error: e.message });
+    }
+  });
+
   app.put<{ Params: { id: string }; Body: { setup?: unknown } }>("/api/projects/:id/setup", async (req, reply) => {
     const setup = req.body?.setup;
     if (!Array.isArray(setup) || setup.some((c) => typeof c !== "string")) {

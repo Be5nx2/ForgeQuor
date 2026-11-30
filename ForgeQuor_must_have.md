@@ -72,6 +72,8 @@ On the **Projects** screen, register the local path. Forgequor reads the owner, 
 |---|---|
 | **Setup** | Shell commands run in each new worktree, in order, before the Developer. A failing one opens an Escalation and the Developer never starts. |
 | **Checks** | Shell commands run after the Developer, in order. A failure goes back to the Developer (3 attempts, then an Escalation). |
+| **Quick Checks** (optional) | Run instead of the Checks when the change touches no Wide Path, such as only the tests the change can break (`$FORGEQUOR_BASE_REF` is the Run's base, e.g. `origin/main`). Without any, the Checks always run. |
+| **Wide Paths** (optional) | Files or folders whose change runs the Checks instead of the Quick Checks: migrations, Workflow files, test harness, dependency lists, test configuration. |
 | **Skill Packs** | Packs beyond `shared` (which every Run gets). |
 | **Art Direction path** | Default `docs/ART_DIRECTION.md`. |
 | **Art folder** | Default `assets/art`. |

@@ -19,18 +19,20 @@ export interface CheckOptions {
   timeoutMs?: number;
   /** Aborting it kills the running command the same way and skips the ones after it. */
   signal?: AbortSignal;
+  /** Variables added to Forgequor's own environment for the commands. */
+  env?: Record<string, string>;
 }
 
 export const passed = (c: CheckOutcome) => c.exitStatus === 0;
 
-function runOne(command: string, cwd: string, { timeoutMs = DEFAULT_CHECK_TIMEOUT_MS, signal }: CheckOptions): Promise<CheckOutcome> {
+function runOne(command: string, cwd: string, { timeoutMs = DEFAULT_CHECK_TIMEOUT_MS, signal, env }: CheckOptions): Promise<CheckOutcome> {
   return new Promise((resolve) => {
     if (signal?.aborted) {
       resolve({ command, exitStatus: null, output: "[not run: the Run was stopped]" });
       return;
     }
     // Its own process group, so the whole tree (a build tool's children included) can be killed at once.
-    const child = spawn("sh", ["-c", command], { cwd, stdio: ["ignore", "pipe", "pipe"], detached: true });
+    const child = spawn("sh", ["-c", command], { cwd, stdio: ["ignore", "pipe", "pipe"], detached: true, env: env ? { ...process.env, ...env } : process.env });
     trackProcessGroup(child.pid);
     let output = "";
     const collect = (chunk: string) => {
@@ -80,4 +82,27 @@ export async function runChecks(commands: string[], cwd: string, options: CheckO
 export function describeFailure(c: CheckOutcome): string {
   const status = c.exitStatus === null ? "was killed" : `exited with status ${c.exitStatus}`;
   return `$ ${c.command}\n(${status})\n\n${c.output.trim()}`;
+}
+
+/** What a Checks Step runs for one attempt, and why. */
+export interface ChecksChoice {
+  commands: string[];
+  /** True when the Project's Checks run (no Quick Checks declared, or a Wide Path touched); false for its Quick Checks. */
+  full: boolean;
+  /** The Wide Paths the change touches, sorted: why the Checks run instead of the Quick Checks. */
+  widePaths: string[];
+}
+
+/**
+ * Which commands validate a change (chk-02): a Project with Quick Checks runs only them, unless the change touches one
+ * of its Wide Paths (a file, or a folder and everything under it, relative to the repository), where the Checks run.
+ * A Project without Quick Checks always runs its Checks.
+ */
+export function checksToRun(
+  project: { checks: string[]; quickChecks: string[]; widePaths: string[] },
+  changedFiles: string[],
+): ChecksChoice {
+  if (!project.quickChecks.length) return { commands: project.checks, full: true, widePaths: [] };
+  const touched = project.widePaths.filter((wide) => changedFiles.some((f) => f === wide || f.startsWith(`${wide}/`))).sort();
+  return touched.length ? { commands: project.checks, full: true, widePaths: touched } : { commands: project.quickChecks, full: false, widePaths: [] };
 }
