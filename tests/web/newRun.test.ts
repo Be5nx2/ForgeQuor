@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { baseBranchToSend, gatesSentence, oneAtATime, previewOf, quotaHint, type QuotaFigures } from "../../web/src/newRun.js";
+import { baseBranchToSend, freshen, gatesSentence, oneAtATime, previewOf, quotaHint, type QuotaFigures } from "../../web/src/newRun.js";
 import type { WorkflowOption } from "../../src/forge/types.js";
 
 const yaml = (name: string) => readFileSync(`src/forge/workflows/${name}.yaml`, "utf8");
@@ -152,5 +152,30 @@ describe("oneAtATime", () => {
     answers[0]!(1);
 
     expect(ignored).toBeUndefined();
+  });
+});
+
+describe("freshen", () => {
+  it("reads again only when the refresh says something changed", async () => {
+    let reads = 0;
+    const reread = async () => void reads++;
+
+    await freshen(async () => ({ changed: false }), reread);
+    expect(reads).toBe(0);
+    await freshen(async () => ({ changed: true }), reread);
+    expect(reads).toBe(1);
+  });
+
+  it("keeps what is shown when the refresh or the reread fails, and never throws", async () => {
+    let reads = 0;
+    const warn = console.warn;
+    console.warn = () => {};
+    try {
+      await expect(freshen(async () => Promise.reject(new Error("offline")), async () => void reads++)).resolves.toBeUndefined();
+      await expect(freshen(async () => ({ changed: true }), async () => Promise.reject(new Error("gone")))).resolves.toBeUndefined();
+    } finally {
+      console.warn = warn;
+    }
+    expect(reads).toBe(0);
   });
 });

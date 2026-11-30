@@ -67,6 +67,7 @@ describe("the Workflows page data", () => {
     const { project, remote } = await projectWithRemote();
     remote.advance("forgequor/workflows/hotfix.yaml", HOTFIX);
     remote.advance("forgequor/workflows/developer.yaml", HOTFIX.replace("name: hotfix", "name: developer"));
+    await forge.refreshProject(project.id);
 
     const listed = new Map((await forge.listWorkflows(project.id)).workflows.map((w) => [w.name, w]));
 
@@ -82,6 +83,7 @@ describe("the Workflows page data", () => {
     const { project, remote } = await projectWithRemote();
     remote.advance("forgequor/workflows/broken.yaml", "name: broken\ninputs: [task]\nsteps:\n  - id: a\n    type: nonsense\n");
     remote.advance("forgequor/workflows/misnamed.yaml", HOTFIX);
+    await forge.refreshProject(project.id);
 
     const listed = new Map((await forge.listWorkflows(project.id)).workflows.map((w) => [w.name, w]));
 

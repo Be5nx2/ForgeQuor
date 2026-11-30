@@ -3,6 +3,7 @@
 /** The parts of a Project the form edits (a structural subset of the API's Project). */
 export interface ProjectFields {
   id: number;
+  defaultBranch: string;
   checks: string[];
   quickChecks: string[];
   widePaths: string[];
@@ -15,6 +16,8 @@ export interface ProjectFields {
 
 /** What the human is editing for one Project: command lists as rows, one command per row. */
 export interface Draft {
+  /** The Project's main branch: what a Run starts from when no Base branch is picked. */
+  defaultBranch: string;
   checks: string[];
   /** Saved with `widePaths`, in one call (the "quickChecks" section). */
   quickChecks: string[];
@@ -27,10 +30,11 @@ export interface Draft {
 }
 
 /** The independent saves a Project has; each maps to one API call. */
-export type Section = "checks" | "quickChecks" | "setup" | "concurrency" | "art" | "skillPacks";
+export type Section = "mainBranch" | "checks" | "quickChecks" | "setup" | "concurrency" | "art" | "skillPacks";
 
 export function draftOf(p: ProjectFields): Draft {
   return {
+    defaultBranch: p.defaultBranch,
     checks: [...p.checks],
     quickChecks: [...p.quickChecks],
     widePaths: [...p.widePaths],
@@ -52,6 +56,7 @@ const sameList = (a: string[], b: string[]) => a.length === b.length && a.every(
 /** The sections whose draft differs from what is saved, in the order they are saved. */
 export function changedSections(p: ProjectFields, d: Draft): Section[] {
   const out: Section[] = [];
+  if (d.defaultBranch.trim() !== p.defaultBranch) out.push("mainBranch");
   if (!sameList(commandsOf(d.checks), p.checks)) out.push("checks");
   if (!sameList(commandsOf(d.quickChecks), p.quickChecks) || !sameList(commandsOf(d.widePaths), p.widePaths)) out.push("quickChecks");
   if (!sameList(commandsOf(d.setup), p.setup)) out.push("setup");
