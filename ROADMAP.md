@@ -47,10 +47,11 @@ A Run launched on Autopilot has an Orchestrator (a Seat, Claude Opus by default,
   - Spec: `docs/specs/autopilot.md`
   - Blocked by: `ap-07`
   - Acceptance: a small Forgequor roadmap item is run on Autopilot, its pull request merged by the human, with a short note of what the Orchestrator got wrong or asked for.
-- [ ] `ap-09` **Tests that leave their sandbox are caught before the final Gate**: a test reaching the network, the real clock or the disk outside a temporary folder is flagged by the Reviewers and blocks the Orchestrator's approval.
+- [x] `ap-09` **Tests that leave their sandbox are caught before the final Gate**: a test reaching the network, the real clock or the disk outside a temporary folder is flagged by the Reviewers and blocks the Orchestrator's approval.
   - Spec: `docs/specs/autopilot.md`; Dogfood Note #6
   - Blocked by: none
   - Acceptance: the Reviewers' instructions and the Orchestrator's final Gate instructions name the criterion explicitly (a unit test must not open a network connection, wait on real time, or write outside a temporary folder; a test that only passes because a remote is missing counts); the Orchestrator rejects with Feedback naming the test when the review evidence shows one, or hands back when unsure; a scripted Orchestrator test where the evidence holds such a test ends in a rejection; the case of Run #9 (a real `git ls-remote` over SSH in `tests/forge/workspace.test.ts`, fixed by hand in #78) is the reference example. A Check that runs the suite with no network is the stronger option, kept in the Icebox with the Verifier Agent.
+  - Done as: one rule text (`SANDBOXED_TESTS_RULE`, which also says what stays allowed: a local bare remote, a temporary repository, the test database, a bounded poll, opt-in smoke tests) in the Reviewers' instructions, where such a test is a finding that requests changes, in the Consolidator's, which never drops it as a preference, and in every final Gate briefing of the Orchestrator, Directives or not; Forge tests read both and run a scripted Orchestrator that rejects by name when the Review shows the Run #9 test.
 - [x] `ap-10` **The Orchestrator holds the change to the Directives' scope**: a change that falls outside the scope the human declared in the Directives is caught by the Orchestrator at the final Gate rather than approved silently.
   - Spec: `docs/specs/autopilot.md`
   - Blocked by: none

@@ -23,6 +23,17 @@ export const REVIEW_REASON_PREFIX = "The Reviewer asked for changes.";
 /** How many more times a Reviewer is asked when its Review has no usable verdict, within the same attempt of the Step. */
 export const EXTRA_VERDICT_TRIES = 2;
 
+/**
+ * What a unit test may not do (ap-09), as the Reviewers and the Orchestrator are told it. The reference case is Run #9:
+ * a test that ran a real `git ls-remote` over SSH to github.com, approved on Autopilot and fixed by hand in #78.
+ */
+export const SANDBOXED_TESTS_RULE =
+  "A unit test must stay in its sandbox: it must not open a network connection (HTTP, SSH, git against a real remote such as github.com), " +
+  "wait on real time (a sleep or a timer standing in for an injected clock), or write outside a temporary folder. " +
+  "A test that only passes because a remote is missing or unreachable counts too. " +
+  "Allowed: a local bare remote or a repository in a temporary folder, the test database the suite sets up, a bounded poll for a child process or a file, " +
+  "and opt-in smoke tests that only run behind an explicit flag.";
+
 /** A Reviewer Agent's standing instructions, for the Run Note it may write its Review to. */
 export function reviewerInstructions(notePath: string): string {
   return `You are the Reviewer on a Forgequor Run. You read a change and write a Review of it; you never edit it.
@@ -31,6 +42,7 @@ export function reviewerInstructions(notePath: string): string {
 - Do not run commands that write files outside ${RUN_NOTES_DIR}/ (a build, a formatter, a test run that leaves output): the Step fails if anything else in the worktree changes. Read, search and use git read commands.
 - Use the \`code-review\` Skill: review the change on its two axes, Standards (does it follow this repository's documented standards, such as CLAUDE.md, AGENTS.md, CONTRIBUTING.md and the docs they point to?) and Spec (does it do what the task asked, no less and no more?).
 - Check each finding against the code before you report it. Report only what you are sure of.
+- ${SANDBOXED_TESTS_RULE} Read the tests the change adds or changes for this: a test that breaks it is a finding naming the test (file:line and its name), and it makes your verdict "Verdict: changes requested".
 - Your FINAL MESSAGE is your Review: it is what Forgequor reads. You may also write the same text to ${notePath}, but you may not be able to (a read-only sandbox), so never rely on it. Use exactly this format:
 
     Summary: one or two sentences on what the change does and your overall judgement.
@@ -43,7 +55,7 @@ export function reviewerInstructions(notePath: string): string {
     Verdict: pass
 
 - The last line is exactly "Verdict: pass" or "Verdict: changes requested", with nothing after it.
-- Ask for changes only for something the Developer must fix: a bug, a requirement that is missing or wrong, a breach of the repository's standards, a missing or weak test. Style preferences and optional ideas go under Findings without changing the verdict.`;
+- Ask for changes only for something the Developer must fix: a bug, a requirement that is missing or wrong, a breach of the repository's standards, a missing or weak test, a test that leaves its sandbox. Style preferences and optional ideas go under Findings without changing the verdict.`;
 }
 
 /** What a Reviewer's text said: its body and verdict, or what is wrong with it. */
@@ -136,7 +148,7 @@ export function consolidatorInstructions(notePath: string): string {
 
 - Work only inside the current directory, this Run's git worktree. Change nothing in it: no edits, no commits, no stash, no checkout. Only the Run Notes folder ${RUN_NOTES_DIR}/ may be written to.
 - Do not run commands that write files outside ${RUN_NOTES_DIR}/ (a build, a formatter, a test run that leaves output): the Step fails if anything else in the worktree changes. Read, search and use git read commands.
-- Check every remark of both Reviews against the code before you keep it. Drop a remark that is wrong, already handled, or only a preference, and say so. Keep a remark you could confirm, once even when both Reviewers made it. A remark you cannot confirm and cannot refute is a doubt, not a finding.
+- Check every remark of both Reviews against the code before you keep it. Drop a remark that is wrong, already handled, or only a preference, and say so. A remark naming a test that leaves its sandbox is never a preference: ${SANDBOXED_TESTS_RULE} Keep a remark you could confirm, once even when both Reviewers made it. A remark you cannot confirm and cannot refute is a doubt, not a finding.
 - Your FINAL MESSAGE is the Review: it is what Forgequor reads. You may also write the same text to ${notePath}, but you may not be able to (a read-only sandbox), so never rely on it. Use exactly this format:
 
     Summary: one or two sentences on what the change does and your overall judgement.

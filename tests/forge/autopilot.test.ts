@@ -579,3 +579,62 @@ describe("Take over", () => {
     expect(taken.takenOverAt).toBeInstanceOf(Date);
   });
 });
+
+describe("tests that leave their sandbox (ap-09)", () => {
+  /** The case of Run #9: a unit test that ran a real `git ls-remote` over SSH, seen by the Reviewer. */
+  const LEAKY = "tests/forge/workspace.test.ts:57 - \"reads the default branch via git ls-remote\" runs a real git ls-remote over SSH to github.com";
+
+  it("tells the Reviewer what a test may not do, and to ask for changes naming it", async () => {
+    const p = await project();
+    team([approve()]);
+
+    await autopilotRun(p);
+
+    const reviewer = claude.steps.find((s) => s.instructions.includes("You are the Reviewer"))!;
+    for (const words of ["network", "real time", "temporary folder", "only passes because a remote is missing", "Verdict: changes requested", "naming the test"]) {
+      expect(reviewer.instructions).toContain(words);
+    }
+    // What the suite legitimately does is said to be fine, so a Reviewer does not reject it.
+    for (const allowed of ["local bare remote", "test database", "bounded poll", "opt-in smoke tests"]) expect(reviewer.instructions).toContain(allowed);
+  });
+
+  it("tells the Orchestrator at every final Gate, Directives or not, to reject such a test by name or hand back when unsure", async () => {
+    const p = await project();
+    team([approve()]);
+
+    await autopilotRun(p);
+
+    const prompt = orchestratorCalls()[0]!.prompt;
+    for (const words of ["network", "real time", "temporary folder", "only passes because a remote is missing", "reject", "naming the test", "hand_back"]) {
+      expect(prompt).toContain(words);
+    }
+  });
+
+  it("ends in a rejection naming the test when the Review shows one", async () => {
+    const p = await project();
+    claude.use(
+      withOrchestrator((step: StepRequest): StepResult | void => {
+        if (step.instructions.includes("You are the Reviewer")) {
+          return { status: "succeeded", summary: `Summary: It fixes the bug.\n\nFindings:\n- None.\n\nDoubts: ${LEAKY}.\n\nVerdict: pass` };
+        }
+        writeFileSync(join(step.cwd, "fix.txt"), `fix ${claude.steps.length}\n`);
+      }, [
+        // The scripted Orchestrator follows its instructions: a test named in the evidence as leaving its sandbox is rejected by name.
+        (step: StepRequest) => ({
+          status: "succeeded",
+          summary: JSON.stringify(
+            step.prompt.includes("ls-remote") && step.prompt.includes("must not open a network connection")
+              ? { action: "reject", feedback: "Make tests/forge/workspace.test.ts \"reads the default branch via git ls-remote\" use the bare remote, not github.com.", reasoning: "A unit test reaches the network." }
+              : approve(),
+          ),
+        }),
+        approve(),
+      ]),
+    );
+
+    const run = await autopilotRun(p);
+
+    expect(finalGates(run)[0]).toMatchObject({ decision: "reject", decidedBy: "orchestrator", feedback: expect.stringContaining("tests/forge/workspace.test.ts") });
+    expect(run.state).toBe("approved");
+  });
+});
