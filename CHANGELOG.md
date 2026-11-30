@@ -20,6 +20,7 @@ All notable changes to Forgequor. Format: [Keep a Changelog](https://keepachange
 - Thinking events collapse into one "thinking… ×N" line in Live events (time and count update in place); they no longer count against the 100-line cap and no longer push real events out (pol-06).
 
 ### Added
+- A `combine` Workflow (cmb-01): pick existing branches in order in New Run and get one new branch with one squashed commit per branch, titled from each branch's open pull request; conflicts go to the Combiner, the Checks, a Review and the final Gate follow as usual.
 - Quick Checks and Wide Paths per Project (chk-02): a Run whose change touches no Wide Path runs only the Quick Checks (for example the tests its change can break, with the Run's base in `FORGEQUOR_BASE_REF`), the Checks otherwise.
 - Orchestrator holds the change to the Directives' scope: at `final` and `review` Gates with non-empty Directives, the brief lists the files the change touches (from `git diff --name-only` against the Run's base, computed read-only) and instructs the Orchestrator to compare them against scope constraints and reject with Feedback naming each violation (or hand back when the Review Brief justifies it); a no-Directives brief is unchanged (ap-10).
 - A favicon drawn from the emblem (the orchestration ring and its agents in blue, the cube in gold and orange above the anvil), so the Forgequor tab and its bookmark are recognisable (cli-04).

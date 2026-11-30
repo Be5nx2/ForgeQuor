@@ -24,6 +24,10 @@ export interface RunInput {
   assets?: AssetRequest[];
   /** How a Workflow with a `review` Step is reviewed; the Workflow's own default when omitted. */
   review?: ReviewMode;
+  /** For a `combine` Run: the remote branches to squash into one, in the order they are applied (at least 2). */
+  branches?: string[];
+  /** For a `combine` Run: the name of the new branch; the usual Run branch name when omitted. */
+  branchName?: string;
 }
 
 /** The repository a Run is being launched against, as its launch checks see it. */
@@ -31,6 +35,10 @@ export interface LaunchRepository {
   project: Project;
   /** Whether a repository path exists on the Project's default branch, freshly fetched from the remote (fetched once, on first use). */
   exists(path: string): Promise<boolean>;
+  /** Whether the remote has `branch` now (null when it cannot be asked). Fetches nothing. */
+  remoteHasBranch(branch: string): Promise<boolean | null>;
+  /** Whether git takes `name` for a branch name. Local. */
+  isBranchName(name: string): Promise<boolean>;
 }
 
 /**

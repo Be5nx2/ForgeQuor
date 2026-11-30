@@ -53,6 +53,11 @@ export function createGhCodeHost(): CodeHost {
       if (state === "CLOSED") return "closed";
       throw new Error(`gh pr view returned an unexpected state: ${out}`);
     },
+    async openPullRequestOf({ owner, repo, branch }) {
+      const out = await gh(["pr", "list", "--repo", `${owner}/${repo}`, "--head", branch, "--state", "open", "--json", "number,title", "--limit", "1"]);
+      const [found] = JSON.parse(out || "[]") as Array<{ number: number; title: string }>;
+      return found ? { number: found.number, title: found.title } : null;
+    },
     async updatePullRequest({ owner, repo, number, title }) {
       await gh(["pr", "edit", String(number), "--repo", `${owner}/${repo}`, "--title", title]);
     },

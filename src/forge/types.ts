@@ -68,7 +68,7 @@ export interface WorkflowOption {
   name: string;
   description: string;
   /** What the human gives at launch: the Run form asks for each. Empty for an invalid Workflow. */
-  inputs: ("task" | "assets" | "review")[];
+  inputs: ("task" | "assets" | "review" | "branches")[];
   /** The review mode the Run form preselects, when the Workflow takes the `review` input. */
   reviewDefault?: ReviewMode | null;
   origin: "built-in" | "project";

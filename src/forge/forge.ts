@@ -452,7 +452,7 @@ export function createForge(deps: ForgeDeps): Forge {
   const { pool } = deps;
   const skillsRoot = deps.skillsRoot ?? SKILLS_ROOT;
   /** The Workflows a Run can follow, by name. */
-  const extensions = deps.extensions ?? builtInExtensions(pool);
+  const extensions = deps.extensions ?? builtInExtensions(pool, deps.codeHost);
   const runNotes = createRunNotes(pool);
   const dogfood = createDogfoodNotes(pool, { exportFolder: deps.dogfoodExportFolder ?? DEFAULT_DOGFOOD_EXPORT_FOLDER, now: deps.now });
   const workflows = new Map<string, Workflow>([developerWorkflow, bugfixWorkflow, featureWorkflow, ...extensions.flatMap((e) => e.workflows)].map((w) => [w.name, w]));
@@ -1305,7 +1305,12 @@ export function createForge(deps: ForgeDeps): Forge {
     const plan = flow.plan(input);
     const review = reviewModeOf(flow, input.review);
     // Refused now, not after a Quota-costly generation.
-    await plan.check?.({ project, exists: async (path) => branch !== null && (await existsInBranch(project.localPath, branch, path)) });
+    await plan.check?.({
+      project,
+      exists: async (path) => branch !== null && (await existsInBranch(project.localPath, branch, path)),
+      remoteHasBranch: (name) => remoteHasBranch(project.localPath, name),
+      isBranchName: (name) => isBranchName(project.localPath, name),
+    });
     const client = await pool.connect();
     let runId: number;
     try {

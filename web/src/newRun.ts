@@ -147,3 +147,23 @@ export async function freshen(refresh: () => Promise<{ changed: boolean }>, rere
     console.warn("Background refresh failed:", e);
   }
 }
+
+/** The branches a combine Run squashes, in order: a picked branch goes last, an unpicked one leaves the others in place. */
+export function toggleBranch(picked: string[], branch: string): string[] {
+  return picked.includes(branch) ? picked.filter((b) => b !== branch) : [...picked, branch];
+}
+
+/** Moves `branch` one place earlier (-1) or later (1) in the order the combine Run applies them. */
+export function moveBranch(picked: string[], branch: string, by: -1 | 1): string[] {
+  const at = picked.indexOf(branch);
+  const to = at + by;
+  if (at < 0 || to < 0 || to >= picked.length) return picked;
+  const next = [...picked];
+  [next[at], next[to]] = [next[to]!, next[at]!];
+  return next;
+}
+
+/** Why a combine Run cannot start with these branches yet; null when it can. */
+export function combineProblem(picked: string[]): string | null {
+  return picked.length < 2 ? "Pick at least 2 branches to combine." : null;
+}

@@ -80,6 +80,7 @@ describe("listing a Project's Workflows", () => {
       { name: "bugfix", origin: "built-in", inputs: ["task", "review"], reviewDefault: "solo", errors: [], file: null },
       { name: "feature", origin: "built-in", inputs: ["task", "review"], reviewDefault: "duo", errors: [], file: null },
       { name: "assets", origin: "built-in", inputs: ["assets"], errors: [], file: null },
+      { name: "combine", origin: "built-in", inputs: ["branches", "review"], reviewDefault: "solo", errors: [], file: null },
     ]);
   });
 
@@ -91,8 +92,8 @@ describe("listing a Project's Workflows", () => {
 
     const { workflows } = await forge.listWorkflows(project.id);
 
-    expect(workflows.map((w) => `${w.name}:${w.origin}`)).toEqual(["developer:built-in", "bugfix:built-in", "feature:built-in", "assets:built-in", "hotfix:project"]);
-    expect(workflows[4]).toMatchObject({ description: "A quick fix, reviewed at once.", inputs: ["task"], errors: [], file: workflowFile("hotfix") });
+    expect(workflows.map((w) => `${w.name}:${w.origin}`)).toEqual(["developer:built-in", "bugfix:built-in", "feature:built-in", "assets:built-in", "combine:built-in", "hotfix:project"]);
+    expect(workflows[5]).toMatchObject({ description: "A quick fix, reviewed at once.", inputs: ["task"], errors: [], file: workflowFile("hotfix") });
   });
 
   it("lets a Project Workflow named like a built-in one replace it for that Project only", async () => {

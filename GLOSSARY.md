@@ -214,6 +214,14 @@ _Avoid_: Escalation (that is the **Run** failing, not the judge)
 The free text given at launch that speaks for the human to the **Orchestrator**: taste, constraints, what is not negotiable, what to ask about. Frozen with the **Run**.
 _Avoid_: Prompt, instructions (those belong to an **Agent**)
 
+**Combine Run**:
+A **Run** of the built-in `combine` **Workflow**: it squashes several existing branches, picked in order at launch, into one new branch, one commit per branch (titled from each branch's open pull request, else written by the **Combiner**), then runs the usual **Checks**, Review, pull request and final **Gate**. Closing the combined branches' pull requests is left to the human.
+_Avoid_: Merge Run, batch, octopus merge
+
+**Combiner**:
+The **Agent** (on the Developer's seat) a **Combine Run** calls when a squash conflicts or a branch has no pull request to take its commit message from; a conflict it leaves unresolved opens an **Escalation** naming the branch and the files.
+_Avoid_: Merger, conflict resolver
+
 **Main branch**:
 A **Project** setting: the branch a **Run** starts from when no **Base branch** is picked, and the one New Run reads by default. Read from the remote when the **Project** is registered, then changed only by the human (checked against the remote); Forgequor never follows the remote's default branch on its own.
 _Avoid_: Default branch (the remote's own notion), trunk

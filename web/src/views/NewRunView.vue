@@ -6,7 +6,7 @@ import { getJson, postJson, type ArtInfo, type AssetKind, type Project, type Quo
 import EmptyState from "../components/EmptyState.vue";
 import ErrorState from "../components/ErrorState.vue";
 import LoadingState from "../components/LoadingState.vue";
-import { baseBranchToSend, freshen, gatesSentence, oneAtATime, previewOf, quotaHint } from "../newRun";
+import { baseBranchToSend, combineProblem, freshen, gatesSentence, moveBranch, oneAtATime, previewOf, quotaHint, toggleBranch } from "../newRun";
 import { autopilotPayload, capsProblem, delegationOf, delegationSentence, KEEPABLE_KINDS, newAutopilotForm } from "../autopilot";
 import { gateLabel } from "../runsHome";
 
@@ -26,7 +26,7 @@ const invalidWorkflows = ref(0);
 const workflowsLoading = ref(false);
 const chosen = computed(() => workflows.value.find((w) => w.name === form.value.workflow));
 /** The form asks for what the chosen Workflow takes at launch. */
-const asks = (input: "task" | "assets" | "review") => chosen.value?.inputs.includes(input) ?? false;
+const asks = (input: "task" | "assets" | "review" | "branches") => chosen.value?.inputs.includes(input) ?? false;
 /** The review mode starts at the chosen Workflow's own default (solo for bugfix), and the human may change it. */
 watch(chosen, (w) => {
   form.value.review = w?.reviewDefault ?? "solo";
@@ -40,7 +40,10 @@ function pickNext(step: number) {
   // Focus follows the choice, as in a native radio group.
   void nextTick(() => document.querySelector<HTMLElement>('.choices [role="radio"][aria-checked="true"]')?.focus());
 }
-const launchable = computed(() => !!chosen.value && !chosen.value.errors.length);
+/** A combine Run's branches, in the order they are applied, and the optional name of the new branch. */
+const combined = ref<string[]>([]);
+const combinedName = ref("");
+const launchable = computed(() => !!chosen.value && !chosen.value.errors.length && (!asks("branches") || combineProblem(combined.value) === null));
 
 /** The size presets of an Asset Request; "custom" shows the width and height fields. */
 const SIZES = ["16x16", "18x18", "32x32"];
@@ -168,6 +171,8 @@ async function launch() {
       task: asks("task") ? form.value.task : undefined,
       assets: asks("assets") ? assets.value.map((a) => ({ name: a.name, kind: a.kind, description: a.description, fill: a.fill, replace: a.replace, references: a.references, frames: a.kind === "animation" ? a.frames : undefined, ...sizeOf(a) })) : undefined,
       review: asks("review") ? form.value.review : undefined,
+      branches: asks("branches") ? combined.value : undefined,
+      branchName: asks("branches") && combinedName.value.trim() ? combinedName.value.trim() : undefined,
       title: form.value.title || undefined,
       trackerRef: form.value.trackerRef || undefined,
       seats: seatOverrides(),
@@ -175,6 +180,8 @@ async function launch() {
       autopilot: autopilotPayload(autopilot.value),
     });
     form.value = { ...form.value, task: "", title: "", trackerRef: "" };
+    combined.value = [];
+    combinedName.value = "";
     assets.value = [newAsset()];
     void loadSeats();
     // Awaited, so Start Run stays "Starting…" until the Run detail is shown.
@@ -266,6 +273,7 @@ watch(
   async (id) => {
     branches.value = { default: "", branches: [] };
     form.value.baseBranch = "";
+    combined.value = [];
     if (id) {
       const found = await loadBranches(id);
       if (form.value.projectId !== id) return;
@@ -338,6 +346,24 @@ watch(
           <label for="nr-subject">Subject</label>
           <textarea id="nr-subject" v-model="form.task" rows="4" placeholder="Task or bug description" required />
           <span class="hint">A few words are enough: the Griller will ask the rest.</span>
+        </div>
+        <div v-if="asks('branches')" class="field">
+          <span id="nr-combine" class="label">Branches to combine</span>
+          <ul class="plain combine-pick" aria-labelledby="nr-combine">
+            <li v-for="b in branches.branches.filter((x) => x !== form.baseBranch)" :key="b">
+              <label><input type="checkbox" :checked="combined.includes(b)" @change="combined = toggleBranch(combined, b)" /> <code>{{ b }}</code></label>
+            </li>
+          </ul>
+          <ol v-if="combined.length" class="combine-order" aria-label="Order the branches are applied in">
+            <li v-for="(b, i) in combined" :key="b">
+              <code>{{ b }}</code>
+              <button type="button" class="btn btn-ghost" :disabled="i === 0" :aria-label="`Move ${b} up`" @click="combined = moveBranch(combined, b, -1)">↑</button>
+              <button type="button" class="btn btn-ghost" :disabled="i === combined.length - 1" :aria-label="`Move ${b} down`" @click="combined = moveBranch(combined, b, 1)">↓</button>
+            </li>
+          </ol>
+          <span class="hint">{{ combineProblem(combined) ?? "Each branch becomes one commit, in this order, titled from its open pull request when it has one." }}</span>
+          <label for="nr-branch-name">New branch name</label>
+          <input id="nr-branch-name" v-model="combinedName" type="text" class="mono" placeholder="Optional: the usual Run branch name if empty" />
         </div>
         <div v-if="asks('review')" class="field">
           <span id="nr-review" class="label">Review</span>
@@ -526,6 +552,13 @@ fieldset.asset-request input[type="checkbox"] { flex: none; }
 fieldset.asset-request input[type="number"] { width: 5rem; }
 fieldset.asset-request .btn { align-self: flex-start; }
 .add-asset { align-self: flex-start; }
+.combine-pick { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding: 0; max-height: 14rem; overflow-y: auto; }
+.combine-pick label { display: flex; align-items: center; gap: var(--sp-2); font-weight: normal; margin: 0; cursor: pointer; }
+.combine-pick input[type="checkbox"] { width: auto; margin: 0; flex: none; }
+.combine-order { display: flex; flex-direction: column; gap: var(--sp-1); margin: var(--sp-2) 0 0; padding-left: 1.5em; }
+.combine-order li { display: flex; align-items: center; gap: var(--sp-2); }
+.combine-order code { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.combine-order .btn { padding: 0 var(--sp-2); flex: none; }
 .autopilot { border: 1px solid var(--border-strong); border-radius: var(--radius-md); padding: var(--sp-3) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); }
 .autopilot .fill { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); font-weight: 400; }
 .autopilot .fill input { width: auto; flex: none; }

@@ -1,0 +1,29 @@
+name: combine
+description: Squashes several branches into one new branch, one commit per branch in the order given (an Agent resolves conflicts), then the Checks run, a Reviewer reviews (solo by default), the pull request opens, and the human approves or rejects at the final Gate.
+inputs: [branches, review]
+# The review mode the Run form preselects.
+review: solo
+steps:
+  - id: combine
+    type: combine
+  - id: checks
+    type: checks
+    needs: [combine]
+    # A failing Check sends the combined branch to the Developer: 1 try + 2 more, then an Escalation.
+    on_reject: combine
+    max_attempts: 3
+  - id: review
+    type: review
+    needs: [checks]
+    # Changes requested go to the Developer, with the Review: 1 try + 2 more, then an Escalation.
+    on_reject: combine
+    max_attempts: 3
+  - id: publish
+    type: publish
+    needs: [review]
+  - id: final
+    type: gate
+    gate: final
+    needs: [publish]
+    # A rejection with Feedback starts a new Iteration: the Developer works on the combined branch.
+    on_reject: combine

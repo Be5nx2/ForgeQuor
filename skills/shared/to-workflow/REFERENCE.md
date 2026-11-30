@@ -12,7 +12,7 @@ review: solo            # only with the review input: solo or duo, the preselect
 steps: [...]
 ```
 
-Inputs: `task`, `assets`, `review`. A Workflow takes exactly one of these combinations: `task`, `assets`, `task` + `review`.
+Inputs: `task`, `assets`, `review`, `branches`. A Workflow takes exactly one of these combinations: `task`, `assets`, `task` + `review`, `branches` + `review`.
 
 ## Step fields
 
@@ -49,6 +49,10 @@ Pushes the branch and opens the pull request.
 ### `artist`
 
 The Artist draws each Asset Request. Pair it with an `asset` Gate whose `on_reject` is this Step.
+
+### `combine`
+
+Squashes the Run's `branches` (picked at launch, at least 2, in order) into the Run's branch, one commit per branch; the Combiner resolves conflicts, and one it cannot resolve opens an Escalation. Sent back (`on_reject` of a later Step pointing at it), it is the Developer's, on the combined branch. Needs the `branches` input.
 
 ### `review`
 
@@ -94,3 +98,7 @@ Inputs: task, review. Griller, spec-writer, spec Gate, architect, then (when `as
 ### `assets`
 
 Inputs: assets. Artist, asset Gate, publish.
+
+### `combine`
+
+Inputs: branches, review. Combine, Checks, review, publish, final Gate; rejections go back to the Developer on the combined branch.

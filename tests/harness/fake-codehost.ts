@@ -65,6 +65,10 @@ export function createFakeCodeHost(): CodeHost & { pullRequests: RecordedPullReq
       if (readFailures.has(number)) throw new Error(readFailures.get(number));
       return pullRequests.find((p) => p.number === number)!.state;
     },
+    async openPullRequestOf({ owner, repo, branch }) {
+      const pr = pullRequests.find((p) => p.owner === owner && p.repo === repo && p.head === branch && p.state === "open");
+      return pr ? { number: pr.number, title: pr.title } : null;
+    },
     async updatePullRequest({ owner, repo, number, title }) {
       const pr = pullRequests.find((p) => p.number === number)!;
       pr.title = title;
