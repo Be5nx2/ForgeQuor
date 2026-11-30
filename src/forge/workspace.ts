@@ -44,17 +44,12 @@ export async function inspectRepository(path: string): Promise<RepositoryFacts> 
   const defaultBranch =
     (await git(root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"))?.replace(/^origin\//, "") ??
     (await git(root, "ls-remote", "--symref", "origin", "HEAD"))?.match(/^ref: refs\/heads\/(\S+)\s+HEAD/m)?.[1];
-  if (!defaultBranch) {
-    throw new RegistrationError(
-      `Cannot determine the default branch of ${remote.owner}/${remote.name}. Try: git -C ${root} remote set-head origin -a`,
-    );
-  }
-
   return {
     root: realpathSync(root),
     remoteOwner: remote.owner,
     remoteName: remote.name,
-    defaultBranch,
+    // What the remote says when it can be read; "main" otherwise, the Project's Main branch setting changing it later.
+    defaultBranch: defaultBranch ?? "main",
   };
 }
 
@@ -181,6 +176,16 @@ export async function remoteHeads(repoRoot: string): Promise<Map<string, string>
 export async function fetchedBranches(repoRoot: string): Promise<string[]> {
   const out = await git(repoRoot, "for-each-ref", "--format=%(refname:lstrip=3)", "refs/remotes/origin");
   return (out ?? "").split("\n").filter((n) => n && n !== "HEAD").sort();
+}
+
+/** Whether git takes `name` for a branch name (`git check-ref-format --branch`): no pattern, no `..`, no leading `-`... Local, no network. */
+export async function isBranchName(repoRoot: string, name: string): Promise<boolean> {
+  return !name.startsWith("-") && (await git(repoRoot, "check-ref-format", "--branch", name)) !== null;
+}
+
+/** Forgets `origin/<branch>` in the clone (a branch the remote no longer has). Touches only remote-tracking refs. */
+export async function forgetFetchedBranch(repoRoot: string, branch: string): Promise<void> {
+  await gitOrThrow(repoRoot, "update-ref", "-d", `refs/remotes/origin/${branch}`);
 }
 
 /** The commit of `origin/<branch>` as last fetched into the clone, or null when it was never fetched. */

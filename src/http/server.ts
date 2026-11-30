@@ -160,7 +160,6 @@ export async function createServer(deps: {
     }
   });
 
-  /** GET /api/projects/:id/branches  answers `{ default, branches }`: the remote's branches, the default one first. */
   /**
    * POST /api/projects/:id/refresh  body: { baseBranch?: string }
    * Brings what New Run and the Workflows page read up to date (see `Forge.refreshProject`); the page calls it after
@@ -175,6 +174,7 @@ export async function createServer(deps: {
     }
   });
 
+  /** PUT /api/projects/:id/default-branch  body: { branch }  sets the Project's Main branch; 400 when the remote does not have it or cannot be asked. */
   app.put<{ Params: { id: string }; Body: { branch?: unknown } }>("/api/projects/:id/default-branch", async (req, reply) => {
     const branch = req.body?.branch;
     if (typeof branch !== "string") return reply.code(400).send({ error: "branch must be a branch name." });
@@ -185,6 +185,7 @@ export async function createServer(deps: {
     }
   });
 
+  /** GET /api/projects/:id/branches  answers `{ default, branches }`: the remote's branches as last heard, the Main branch (`default`) first. No call to the remote. */
   app.get<{ Params: { id: string } }>("/api/projects/:id/branches", async (req, reply) => {
     try {
       return await deps.forge.listBranches(Number(req.params.id));

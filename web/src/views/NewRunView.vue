@@ -303,9 +303,9 @@ watch(
         <div class="field">
           <label for="nr-base">Base branch</label>
           <select id="nr-base" v-model="form.baseBranch" :disabled="!branches.branches.length" @change="onBaseChange">
-            <option v-for="b in branches.branches" :key="b" :value="b">{{ b }}{{ b === branches.default ? " (default)" : "" }}</option>
+            <option v-for="b in branches.branches" :key="b" :value="b">{{ b }}{{ b === branches.default ? " (main)" : "" }}</option>
           </select>
-          <span class="hint">{{ branches.branches.length ? "The Run starts from this branch, and its pull request targets it." : "The remote's branches could not be read: the Run starts from the default branch." }}</span>
+          <span class="hint">{{ branches.branches.length ? "The Run starts from this branch, and its pull request targets it." : "The remote's branches could not be read: the Run starts from the Main branch." }}</span>
         </div>
         <div class="field">
           <span id="nr-wf" class="label">Workflow</span>

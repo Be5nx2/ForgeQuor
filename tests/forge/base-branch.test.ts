@@ -237,6 +237,6 @@ describe("a Base branch given as a pattern", () => {
   it("is refused: only an exact branch name exists", async () => {
     const { project } = await projectWithIntegration();
 
-    await expect(forge.startRun({ projectId: project.id, task: "Do it.", baseBranch: "integ*" })).rejects.toThrow(/does not exist on the remote/);
+    await expect(forge.startRun({ projectId: project.id, task: "Do it.", baseBranch: "integ*" })).rejects.toThrow(/not a valid branch name/);
   });
 });

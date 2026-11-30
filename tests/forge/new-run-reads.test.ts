@@ -85,7 +85,7 @@ describe("what New Run reads", () => {
 });
 
 describe("refreshing a Project in the background", () => {
-  it("fetches at most once a minute per Project and Base branch, and says when nothing changed", async () => {
+  it("fetches at most once a minute per Project, and says when nothing changed", async () => {
     const { project: p, repo, remote } = await project();
     clock = new Date("2026-11-30T12:00:00Z");
     expect(await forge.refreshProject(p.id)).toEqual({ changed: false });
@@ -123,12 +123,30 @@ describe("refreshing a Project in the background", () => {
     expect(sha(repo, "origin/integration")).toBe(sha(repo, "origin/main"));
   });
 
-  it("says the remote could not be reached instead of throwing", async () => {
-    const { project: p, repo } = await project();
+  it("says the remote could not be reached instead of throwing, and tries again at the next call", async () => {
+    const { project: p, repo, remote } = await project();
     clock = new Date("2026-11-30T15:00:00Z");
+    const url = git(repo.path, "remote", "get-url", "origin");
     cutRemote(repo);
 
     expect(await forge.refreshProject(p.id)).toEqual({ changed: false, problem: expect.stringContaining("could not be reached") });
+    git(repo.path, "remote", "set-url", "origin", url);
+    remote.advance("later.txt", "pushed\n");
+    expect(await forge.refreshProject(p.id)).toEqual({ changed: true });
+  });
+
+  it("stops offering a branch deleted on the remote", async () => {
+    const { project: p, repo, remote } = await project();
+    clock = new Date("2026-11-30T16:00:00Z");
+    remote.createBranch("gone");
+    await forge.refreshProject(p.id, "gone");
+    expect((await forge.listBranches(p.id)).branches).toContain("gone");
+    git(remote.bare, "branch", "-D", "gone");
+
+    clock = new Date("2026-11-30T16:01:01Z");
+    expect(await forge.refreshProject(p.id)).toEqual({ changed: true });
+    expect((await forge.listBranches(p.id)).branches).toEqual(["main"]);
+    expect(git(repo.path, "for-each-ref", "--format=%(refname:short)", "refs/remotes/origin")).not.toContain("gone");
   });
 });
 
@@ -147,6 +165,16 @@ describe("starting a Run", () => {
 
     expect(git(run.worktreePath!, "ls-files")).toContain("now.txt");
     expect(sha(repo, "origin/other")).toBe(otherBefore);
+  });
+});
+
+describe("a Base branch name", () => {
+  it("is refused before any fetch when git would not take it for a branch name", async () => {
+    const { project: p } = await project();
+
+    for (const name of ["integ*", "a..b", "-x", "x.lock"]) {
+      await expect(forge.startRun({ projectId: p.id, task: "Do it.", baseBranch: name })).rejects.toThrow(/not a valid branch name/);
+    }
   });
 });
 
@@ -172,5 +200,6 @@ describe("the Project's main branch", () => {
 
     await expect(forge.setDefaultBranch(p.id, "nope")).rejects.toThrow(/does not exist on the remote/);
     await expect(forge.setDefaultBranch(p.id, "  ")).rejects.toThrow(/branch name/);
+    await expect(forge.setDefaultBranch(p.id, "a..b")).rejects.toThrow(/not a valid branch name/);
   });
 });

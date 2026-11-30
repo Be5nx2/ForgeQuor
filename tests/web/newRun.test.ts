@@ -166,10 +166,16 @@ describe("freshen", () => {
     expect(reads).toBe(1);
   });
 
-  it("keeps what is shown when the refresh fails", async () => {
+  it("keeps what is shown when the refresh or the reread fails, and never throws", async () => {
     let reads = 0;
-
-    await expect(freshen(async () => Promise.reject(new Error("offline")), async () => void reads++)).resolves.toBeUndefined();
+    const warn = console.warn;
+    console.warn = () => {};
+    try {
+      await expect(freshen(async () => Promise.reject(new Error("offline")), async () => void reads++)).resolves.toBeUndefined();
+      await expect(freshen(async () => ({ changed: true }), async () => Promise.reject(new Error("gone")))).resolves.toBeUndefined();
+    } finally {
+      console.warn = warn;
+    }
     expect(reads).toBe(0);
   });
 });

@@ -67,23 +67,17 @@ describe("inspectRepository default branch", () => {
     expect(fakeGit.lsRemoteCalls()).toEqual(["ls-remote --symref origin HEAD"]);
   });
 
-  it("throws a RegistrationError mentioning 'git remote set-head origin -a' when neither symbolic-ref nor ls-remote can answer", async () => {
+  it("takes \"main\" for the Main branch when neither symbolic-ref nor ls-remote can answer", async () => {
     const repo = createTempRepo({ remote: "git@github.com:acme/no-head.git" });
     cleanups.push(repo.cleanup);
     git(repo.path, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD");
     // ls-remote fails like an unreachable remote, without touching the network.
     const fakeGit = shimGit({ githubUrl: "git@github.com:acme/no-head.git" });
 
-    let err!: unknown;
-    try {
-      await inspectRepository(repo.path);
-    } catch (e) {
-      err = e;
-    }
+    const inspected = await inspectRepository(repo.path);
 
-    expect(err).toBeInstanceOf(RegistrationError);
-    expect((err as Error).message).toMatch(/remote set-head origin -a/);
-    // It really asked the remote before giving up.
+    expect(inspected.defaultBranch).toBe("main");
+    // It really asked the remote before falling back.
     expect(fakeGit.lsRemoteCalls()).toEqual(["ls-remote --symref origin HEAD"]);
   });
 });

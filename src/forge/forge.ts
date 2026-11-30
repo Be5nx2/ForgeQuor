@@ -65,7 +65,7 @@ import type {
 } from "./types.js";
 import { createChecksTurns } from "./checks-turns.js";
 import { offeredSkillPacks, placeSkillPacks, SHARED_SKILL_PACK, SKILLS_ROOT } from "./skill-pack.js";
-import { createRunWorktree, existsInBranch, inspectRepository, listInBranch, readInBranch, RegistrationError, fetchBranch, fetchedBranches, fetchedCommit, remoteHasBranch, remoteHeads, removeRunWorktree, repositoryPath, runFoldersUnder, slugify } from "./workspace.js";
+import { createRunWorktree, existsInBranch, inspectRepository, listInBranch, readInBranch, RegistrationError, fetchBranch, fetchedBranches, fetchedCommit, forgetFetchedBranch, isBranchName, remoteHasBranch, remoteHeads, removeRunWorktree, repositoryPath, runFoldersUnder, slugify } from "./workspace.js";
 
 export type { SeatSettings };
 export { RegistrationError, AssetNotFoundError, DogfoodExportError, DogfoodNoteNotFoundError, DogfoodNoteTransitionError, GateError, InvalidAutopilotError, InvalidBaseBranchError, InvalidInputError, InvalidSeatError, RemovalInterruptedError, RunNotFoundError, RunStateError, SeatLockedError };
@@ -1056,14 +1056,15 @@ export function createForge(deps: ForgeDeps): Forge {
   async function freshBase(project: Project, baseBranch?: string | null): Promise<{ branch: string; stored: string | null }> {
     const requested = baseBranch?.trim() || null;
     const branch = requested ?? project.defaultBranch;
-    // A fetch refspec reads `*` as a pattern: only an exact branch name may reach it.
-    if (/[*?[\]\\\s~^:]/.test(branch)) throw new InvalidBaseBranchError(`Base branch "${branch}" does not exist on the remote: pick one of its branches.`);
+    // A fetch refspec reads `*` as a pattern, and `-x` as an option: only what git takes for a branch name may reach it.
+    if (!(await isBranchName(project.localPath, branch))) throw new InvalidBaseBranchError(`Base branch "${branch}" is not a valid branch name.`);
     try {
       await onePerRepository(project.localPath, () => fetchBranch(project.localPath, branch));
     } catch (e: any) {
-      const detail = String(e?.message ?? e);
-      if (/couldn't find remote ref/i.test(detail)) throw new InvalidBaseBranchError(`Base branch "${branch}" does not exist on the remote: pick one of its branches.`);
-      if (requested) throw new InvalidBaseBranchError(`Base branch "${requested}" could not be checked: the remote could not be reached (${detail}).`);
+      // Why it failed is asked of the remote, not read in git's message (which depends on its version and language).
+      const there = await remoteHasBranch(project.localPath, branch);
+      if (there === false) throw new InvalidBaseBranchError(`Base branch "${branch}" does not exist on the remote: pick one of its branches.`);
+      if (requested) throw new InvalidBaseBranchError(`Base branch "${requested}" could not be checked: the remote could not be reached (${e?.message ?? e}).`);
       throw e;
     }
     return { branch, stored: requested && requested !== project.defaultBranch ? requested : null };
@@ -1081,31 +1082,43 @@ export function createForge(deps: ForgeDeps): Forge {
 
   /** The remote's branch names last heard by `refreshProject`, by Project: what New Run offers beyond those already fetched. */
   const heardBranches = new Map<number, string[]>();
-  /** The background refreshes by Project and Base branch: one at a time, and at most one per REFRESH_WINDOW_MS. */
-  const refreshes = new Map<string, { at: number; done: boolean; result: Promise<RefreshOutcome> }>();
+  /**
+   * The background refresh of each Project: the one under way (`until` null), or when the last good one ended (the next is
+   * skipped before `until`). A refresh that could not reach the remote leaves no entry, so the next call tries again.
+   */
+  const refreshes = new Map<number, { until: number | null; result: Promise<RefreshOutcome> }>();
 
   async function branchesOf(project: Project): Promise<string[]> {
     const names = [...new Set([...(await fetchedBranches(project.localPath)), ...(heardBranches.get(project.id) ?? [])])].sort();
     return names.includes(project.defaultBranch) ? [project.defaultBranch, ...names.filter((n) => n !== project.defaultBranch)] : names;
   }
 
-  /** One refresh: asks the remote for its heads (one round trip), then fetches the main and Base branches only if they moved. */
+  /**
+   * One refresh: asks the remote for its heads (one round trip), forgets the branches it no longer has, then fetches the
+   * Main and Base branches only if they moved. Never throws: what fails is a `problem`.
+   */
   async function refresh(project: Project, base: string): Promise<RefreshOutcome> {
-    return onePerRepository(project.localPath, async () => {
-      const heads = await remoteHeads(project.localPath);
-      if (heads === null) return { changed: false, problem: "The remote could not be reached: what is shown is as last fetched." };
-      const before = await branchesOf(project);
-      heardBranches.set(project.id, [...heads.keys()]);
-      let changed = (await branchesOf(project)).join("\n") !== before.join("\n");
-      for (const branch of new Set([project.defaultBranch, base])) {
-        const there = heads.get(branch);
-        if (there && there !== (await fetchedCommit(project.localPath, branch))) {
-          await fetchBranch(project.localPath, branch);
-          changed = true;
+    const unreachable = "The remote could not be reached: what is shown is as last fetched.";
+    try {
+      return await onePerRepository(project.localPath, async () => {
+        const heads = await remoteHeads(project.localPath);
+        if (heads === null) return { changed: false, problem: unreachable };
+        const before = await branchesOf(project);
+        heardBranches.set(project.id, [...heads.keys()]);
+        for (const gone of (await fetchedBranches(project.localPath)).filter((b) => !heads.has(b))) await forgetFetchedBranch(project.localPath, gone);
+        let changed = (await branchesOf(project)).join("\n") !== before.join("\n");
+        for (const branch of new Set([project.defaultBranch, base])) {
+          const there = heads.get(branch);
+          if (there && there !== (await fetchedCommit(project.localPath, branch))) {
+            await fetchBranch(project.localPath, branch);
+            changed = true;
+          }
         }
-      }
-      return { changed };
-    });
+        return { changed };
+      });
+    } catch (e: any) {
+      return { changed: false, problem: `${unreachable} (${e?.message ?? e})` };
+    }
   }
 
   /** The Workflows the Project can launch, its own read from `branch` as last fetched (null: none is read). */
@@ -1461,18 +1474,16 @@ export function createForge(deps: ForgeDeps): Forge {
       if (!rows[0]) throw new Error(`No Project ${projectId}.`);
       const project = toProject(rows[0]);
       const base = baseBranch?.trim() || project.defaultBranch;
-      const key = `${projectId}:${base}`;
-      const at = now().getTime();
-      const last = refreshes.get(key);
-      if (last && !last.done) return last.result;
-      if (last && at - last.at < REFRESH_WINDOW_MS) return { changed: false };
-      const entry = { at, done: false, result: refresh(project, base) };
-      refreshes.set(key, entry);
-      try {
-        return await entry.result;
-      } finally {
-        entry.done = true;
-      }
+      const last = refreshes.get(projectId);
+      if (last && last.until === null) return last.result;
+      if (last && now().getTime() < last.until!) return { changed: false };
+      const entry: { until: number | null; result: Promise<RefreshOutcome> } = { until: null, result: refresh(project, base) };
+      refreshes.set(projectId, entry);
+      const outcome = await entry.result;
+      // The window runs from the end of a good refresh; one that could not reach the remote is tried again next time.
+      if (outcome.problem) refreshes.delete(projectId);
+      else entry.until = now().getTime() + REFRESH_WINDOW_MS;
+      return outcome;
     },
 
     async setDefaultBranch(projectId, branch) {
@@ -1481,10 +1492,12 @@ export function createForge(deps: ForgeDeps): Forge {
       const { rows: found } = await pool.query(`SELECT ${COLUMNS} FROM projects WHERE id = $1`, [projectId]);
       if (!found[0]) throw new Error(`No Project ${projectId}.`);
       const project = toProject(found[0]);
-      const there = await remoteHasBranch(project.localPath, name);
-      if (there === false) throw new InvalidInputError(`"${name}" does not exist on the remote: pick one of its branches.`);
-      if (there === null) throw new InvalidInputError(`"${name}" could not be checked: the remote could not be reached.`);
-      await onePerRepository(project.localPath, () => fetchBranch(project.localPath, name));
+      try {
+        // Checked and fetched as a Run's Base branch is: the same refusals, the same messages.
+        await freshBase(project, name);
+      } catch (e: any) {
+        throw new InvalidInputError(String(e?.message ?? e).replace(/^Base branch "/, '"'));
+      }
       const { rows } = await pool.query(`UPDATE projects SET default_branch = $2 WHERE id = $1 RETURNING ${COLUMNS}`, [projectId, name]);
       return toProject(rows[0]);
     },
