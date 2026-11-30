@@ -25,7 +25,7 @@ beforeAll(async () => {
   drop = db.drop;
   pool = db.pool;
   worktrees = mkdtempSync(join(tmpdir(), "forgequor-purge-now-"));
-  forge = createForge({ pool, runner, codeHost, worktreesRoot: worktrees, now: () => clock });
+  forge = createForge({ pool, runner, codeHost, worktreesRoot: worktrees, now: () => clock, duplicateLaunchMs: 0 });
 });
 afterAll(async () => {
   await forge.whenIdle();

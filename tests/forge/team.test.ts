@@ -54,7 +54,7 @@ afterEach(async () => {
 });
 
 function forgeWith(overrides: Partial<ForgeDeps> = {}): Forge {
-  const created = createForge({ pool, runner: claude, artistRunner: codex, codeHost, worktreesRoot: worktrees, ...overrides });
+  const created = createForge({ pool, runner: claude, artistRunner: codex, codeHost, worktreesRoot: worktrees, duplicateLaunchMs: 0, ...overrides });
   forges.push(created);
   return created;
 }

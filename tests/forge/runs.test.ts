@@ -30,7 +30,8 @@ beforeAll(async () => {
 });
 /** Another Forge on the same database, such as the one a restart creates, or one with other timeouts. */
 function forgeWith(overrides: Partial<ForgeDeps>): Forge {
-  const created = createForge({ pool, runner, codeHost, worktreesRoot: worktrees, now: () => fakeNow ?? new Date(), ...overrides });
+  // Most tests here launch the same Run twice on purpose; the duplicate launch window has its own tests, with its own Forge.
+  const created = createForge({ pool, runner, codeHost, worktreesRoot: worktrees, now: () => fakeNow ?? new Date(), duplicateLaunchMs: 0, ...overrides });
   others.push(created);
   return created;
 }
@@ -85,6 +86,67 @@ describe("starting a Run", () => {
     expect(runner.steps[0]!.prompt).toContain("Make the player jump.");
     expect(run.attempts).toMatchObject([{ step: "developer", attempt: 1, status: "succeeded" }]);
     expect(run.gates).toMatchObject([{ kind: "final", actions: ["approve", "reject", "abandon"], decision: null }]);
+  });
+});
+
+describe("the same launch sent more than once", () => {
+  let guarded: Forge;
+  beforeAll(() => {
+    guarded = forgeWith({ duplicateLaunchMs: 10_000 });
+  });
+  const launch = (project: Project, task = "Make the player jump.") => guarded.startRun({ projectId: project.id, title: "Add jump", task });
+
+  it("starts one Run when identical requests arrive together, and answers each with it", async () => {
+    const { project } = await projectWithRemote();
+
+    const answers = await Promise.all([launch(project), launch(project), launch(project)]);
+    await guarded.whenIdle();
+
+    expect(new Set(answers.map((r) => r.id)).size).toBe(1);
+    expect(await forge.listRuns({ projectId: project.id })).toHaveLength(1);
+  });
+
+  it("answers an identical request within 10 seconds with the Run it already started", async () => {
+    const { project } = await projectWithRemote();
+    fakeNow = new Date("2026-11-30T12:00:00Z");
+    const first = await launch(project);
+
+    fakeNow = new Date("2026-11-30T12:00:09Z");
+    const again = await launch(project);
+    await guarded.whenIdle();
+
+    expect(again.id).toBe(first.id);
+    expect(await forge.listRuns({ projectId: project.id })).toHaveLength(1);
+  });
+
+  it("starts a new Run for an identical request after 10 seconds", async () => {
+    const { project } = await projectWithRemote();
+    fakeNow = new Date("2026-11-30T12:00:00Z");
+    const first = await launch(project);
+
+    fakeNow = new Date("2026-11-30T12:00:11Z");
+    const later = await launch(project);
+    await guarded.whenIdle();
+
+    expect(later.id).not.toBe(first.id);
+  });
+
+  it("starts both Runs when two different requests arrive together", async () => {
+    const { project } = await projectWithRemote();
+
+    const [jump, run] = await Promise.all([launch(project, "Make the player jump."), launch(project, "Make the player run.")]);
+    await guarded.whenIdle();
+
+    expect(jump.id).not.toBe(run.id);
+    expect(await forge.listRuns({ projectId: project.id })).toHaveLength(2);
+  });
+
+  it("lets the same request through again once a refused one has failed", async () => {
+    const { project } = await projectWithRemote();
+    const refused = () => guarded.startRun({ projectId: project.id, title: "Add jump", task: "Make the player jump.", workflow: "nope" });
+
+    await expect(refused()).rejects.toThrow(/Unknown Workflow/);
+    await expect(refused()).rejects.toThrow(/Unknown Workflow/);
   });
 });
 

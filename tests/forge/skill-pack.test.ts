@@ -32,7 +32,7 @@ beforeAll(async () => {
   }
   mkdirSync(join(pack, "trackers"));
   writeFileSync(join(pack, "trackers", "local.md"), "not a Skill\n");
-  forge = createForge({ pool, runner, codeHost: createFakeCodeHost(), worktreesRoot: worktrees, skillPack: pack });
+  forge = createForge({ pool, runner, codeHost: createFakeCodeHost(), worktreesRoot: worktrees, skillPack: pack, duplicateLaunchMs: 0 });
 });
 afterAll(async () => {
   await forge.whenIdle();
@@ -106,7 +106,7 @@ describe("the shared Skill Pack in a Run", () => {
     rmSync(join(wt, ".agents/skills/tdd"), { recursive: true });
     await pool.query("UPDATE runs SET state = 'running' WHERE id = $1", [started.id]);
 
-    const restarted = createForge({ pool, runner, codeHost: createFakeCodeHost(), worktreesRoot: worktrees, skillPack: pack });
+    const restarted = createForge({ pool, runner, codeHost: createFakeCodeHost(), worktreesRoot: worktrees, skillPack: pack, duplicateLaunchMs: 0 });
     await restarted.recoverAfterRestart();
     await restarted.whenIdle();
 
@@ -136,7 +136,7 @@ describe("Skill Packs per Project", () => {
     skill("shared", "tdd", "root shared\n");
     mkdirSync(join(root, "empty"));
     writeFileSync(join(root, "empty", "notes.md"), "no Skill\n");
-    packed = createForge({ pool, runner, codeHost: createFakeCodeHost(), worktreesRoot: worktrees, skillPack: join(root, "shared"), skillsRoot: root });
+    packed = createForge({ pool, runner, codeHost: createFakeCodeHost(), worktreesRoot: worktrees, skillPack: join(root, "shared"), skillsRoot: root, duplicateLaunchMs: 0 });
   });
   afterAll(async () => {
     await packed.whenIdle();
@@ -193,7 +193,7 @@ describe("Skill Packs per Project", () => {
 
     rmSync(join(first, ".agents/skills/only-alpha"), { recursive: true });
     await pool.query("UPDATE runs SET state = 'running' WHERE worktree_path = $1", [first]);
-    const restarted = createForge({ pool, runner, codeHost: createFakeCodeHost(), worktreesRoot: worktrees, skillPack: join(root, "shared"), skillsRoot: root });
+    const restarted = createForge({ pool, runner, codeHost: createFakeCodeHost(), worktreesRoot: worktrees, skillPack: join(root, "shared"), skillsRoot: root, duplicateLaunchMs: 0 });
     await restarted.recoverAfterRestart();
     await restarted.whenIdle();
     expect(readFileSync(join(first, ".agents/skills/only-alpha/SKILL.md"), "utf8")).toBe("alpha only\n");

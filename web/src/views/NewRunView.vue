@@ -6,7 +6,7 @@ import { getJson, postJson, type ArtInfo, type AssetKind, type Project, type Quo
 import EmptyState from "../components/EmptyState.vue";
 import ErrorState from "../components/ErrorState.vue";
 import LoadingState from "../components/LoadingState.vue";
-import { baseBranchToSend, gatesSentence, previewOf, quotaHint } from "../newRun";
+import { baseBranchToSend, gatesSentence, oneAtATime, previewOf, quotaHint } from "../newRun";
 import { autopilotPayload, capsProblem, delegationOf, delegationSentence, KEEPABLE_KINDS, newAutopilotForm } from "../autopilot";
 import { gateLabel } from "../runsHome";
 
@@ -76,6 +76,8 @@ const newAsset = (): AssetDraft => ({
 const assets = ref<AssetDraft[]>([newAsset()]);
 const sizeOf = (a: AssetDraft) => (a.size === "custom" ? { width: a.width, height: a.height } : { width: Number(a.size.split("x")[0]), height: Number(a.size.split("x")[1]) });
 const error = ref("");
+/** True from the click on Start Run until the server answers: the button is disabled and says so. */
+const starting = ref(false);
 /** Autopilot: off unless the human turns it on; the Orchestrator then answers the Gates they did not keep. */
 const autopilot = ref(newAutopilotForm());
 const autopilotCaps = computed(() => (autopilot.value.enabled ? capsProblem(autopilot.value) : null));
@@ -154,7 +156,10 @@ async function loadProjects() {
   }
 }
 
-async function start() {
+// The server takes a few seconds (it fetches the Base branch first): a second click or Enter meanwhile sends nothing.
+const start = oneAtATime(launch, (pending) => (starting.value = pending));
+
+async function launch() {
   error.value = "";
   try {
     const run = await postJson<Run>("/api/runs", {
@@ -407,7 +412,7 @@ watch(
         <p v-if="error" class="error">{{ error }}</p>
         <div class="actions">
           <router-link class="btn btn-ghost" to="/runs">Cancel</router-link>
-          <button class="btn btn-primary" type="submit" :disabled="workflowsLoading || !launchable || seatsInvalid || !!autopilotCaps">Start Run</button>
+          <button class="btn btn-primary" type="submit" :disabled="starting || workflowsLoading || !launchable || seatsInvalid || !!autopilotCaps">{{ starting ? "Starting…" : "Start Run" }}</button>
         </div>
       </form>
 

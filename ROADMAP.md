@@ -79,6 +79,10 @@ Small display fixes from Dogfood Notes #4, #5 and #8 (triaged 2026-11-29). `pol-
   - Spec: none; Dogfood Note #5
   - Blocked by: none
   - Acceptance: one detection rule (valid JSON → indented and highlighted, otherwise Markdown, plain text only for terminal output) in a tested front logic module; applied to Step attempt summaries, Reviewers' Remarks, Feedback and Gate evidence that is not already Markdown; Check output and errors stay as plain text; no HTML from an Agent is ever rendered unescaped (the existing Markdown component's rules); checked in a browser on a Run with a spec, a review and a Check.
+- [x] `pol-08` **One click on Start Run starts one Run**: a double click or Enter after a click on Start Run no longer starts the same Run two or three times (Runs #14 and #15, then #17 to #19).
+  - Spec: none (found while orchestrating, 2026-11-30)
+  - Blocked by: none
+  - Acceptance: in New Run, from the click until the answer, the Start Run button is disabled and reads "Starting…", and further clicks or Enter send nothing (a tested front logic module); the Forge core answers a launch request identical to one received less than 10 seconds before (even one still being created) with that Run instead of creating another, the window being a Forge setting; a different request, or the same after 10 seconds, starts its own Run; a refused request is judged again when sent again; Forge tests with a fixed clock; checked in a browser (three clicks and Enter, one request).
 
 ### Checks that scale with parallel Runs
 
