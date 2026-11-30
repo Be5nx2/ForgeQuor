@@ -51,6 +51,11 @@ async function fetchAll() {
 
 /** One save per section, each its own API call; the draft then shows what the server kept. */
 const savers: Record<Section, (p: Project, d: Draft) => Promise<void>> = {
+  async mainBranch(p, d) {
+    const saved = await putJson<Project>(`/api/projects/${p.id}/default-branch`, { branch: d.defaultBranch.trim() });
+    p.defaultBranch = saved.defaultBranch;
+    d.defaultBranch = saved.defaultBranch;
+  },
   async checks(p, d) {
     const saved = await putJson<Project>(`/api/projects/${p.id}/checks`, { checks: commandsOf(d.checks) });
     p.checks = saved.checks;
@@ -265,7 +270,13 @@ onMounted(load);
       <div class="field">
         <label :for="`path-${selected.id}`">Repository</label>
         <input :id="`path-${selected.id}`" type="text" :value="selected.localPath" readonly />
-        <span class="hint">{{ selected.remoteOwner }}/{{ selected.remoteName }} · default branch <code>{{ selected.defaultBranch }}</code></span>
+        <span class="hint">{{ selected.remoteOwner }}/{{ selected.remoteName }}</span>
+      </div>
+
+      <div class="field narrow">
+        <label :for="`main-${selected.id}`">Main branch</label>
+        <input :id="`main-${selected.id}`" v-model="draft.defaultBranch" type="text" class="mono" :aria-label="`Main branch of ${selected.name}`" placeholder="main" />
+        <span class="hint">What a Run starts from when no Base branch is picked; checked against the remote when saved.</span>
       </div>
 
       <div class="field">

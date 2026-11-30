@@ -69,8 +69,8 @@ forgequor help     # lists these subcommands (also what `forgequor` alone and an
 
 ### Try a Run
 
-1. **Projects**: register a local git repository that has a GitHub remote. Its owner/name and default branch are read for you.
-2. **Runs**: pick the Project, describe a task and press **Start Run**. Forgequor fetches the default branch and creates a worktree on a `forgequor/<id>-<title>` branch under `~/.forgequor/worktrees/`. A Developer Agent (Claude Code, headless) then does the task there and commits.
+1. **Projects**: register a local git repository that has a GitHub remote. Its owner/name and default branch are read for you; that branch becomes the Project's **Main branch**, which you can change on the Projects screen.
+2. **Runs**: pick the Project, describe a task and press **Start Run**. Forgequor fetches the Main branch (or the Base branch you picked), that branch only, and creates a worktree on a `forgequor/<id>-<title>` branch under `~/.forgequor/worktrees/`. A Developer Agent (Claude Code, headless) then does the task there and commits.
 3. **Waiting for you**: the Run stops at its final Gate. Approve or abandon it. If something went wrong, it stops at an Escalation instead, which you can only abandon.
 
 #### An `assets` Run

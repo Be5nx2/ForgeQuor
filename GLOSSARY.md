@@ -214,8 +214,12 @@ _Avoid_: Escalation (that is the **Run** failing, not the judge)
 The free text given at launch that speaks for the human to the **Orchestrator**: taste, constraints, what is not negotiable, what to ask about. Frozen with the **Run**.
 _Avoid_: Prompt, instructions (those belong to an **Agent**)
 
+**Main branch**:
+A **Project** setting: the branch a **Run** starts from when no **Base branch** is picked, and the one New Run reads by default. Read from the remote when the **Project** is registered, then changed only by the human (checked against the remote); Forgequor never follows the remote's default branch on its own.
+_Avoid_: Default branch (the remote's own notion), trunk
+
 **Base branch**:
-The branch a **Run** starts from and whose pull request targets it; the **Project**'s default branch unless the human picks another at launch. The final pull request is always merged by the human, whatever the Base branch.
+The branch a **Run** starts from and whose pull request targets it; the **Project**'s **Main branch** unless the human picks another at launch. The final pull request is always merged by the human, whatever the Base branch.
 _Avoid_: Target branch, parent branch
 
 ## Tracking

@@ -65,11 +65,19 @@ import type {
 } from "./types.js";
 import { createChecksTurns } from "./checks-turns.js";
 import { offeredSkillPacks, placeSkillPacks, SHARED_SKILL_PACK, SKILLS_ROOT } from "./skill-pack.js";
-import { createRunWorktree, existsInBranch, inspectRepository, listInBranch, readInBranch, RegistrationError, fetchBranch, refreshDefaultBranch, remoteBranches, remoteHasBranch, removeRunWorktree, repositoryPath, runFoldersUnder, slugify } from "./workspace.js";
+import { createRunWorktree, existsInBranch, inspectRepository, listInBranch, readInBranch, RegistrationError, fetchBranch, fetchedBranches, fetchedCommit, remoteHasBranch, remoteHeads, removeRunWorktree, repositoryPath, runFoldersUnder, slugify } from "./workspace.js";
 
 export type { SeatSettings };
 export { RegistrationError, AssetNotFoundError, DogfoodExportError, DogfoodNoteNotFoundError, DogfoodNoteTransitionError, GateError, InvalidAutopilotError, InvalidBaseBranchError, InvalidInputError, InvalidSeatError, RemovalInterruptedError, RunNotFoundError, RunStateError, SeatLockedError };
 export type * from "./types.js";
+
+/** What a background refresh of a Project found. */
+export interface RefreshOutcome {
+  /** True when what New Run or the Workflows page shows would now be different. */
+  changed: boolean;
+  /** Why nothing could be refreshed (the remote out of reach). */
+  problem?: string;
+}
 
 export interface Forge {
   /** Hears every RunUpdate from now on. Returns the function that stops it. A throwing listener never disturbs a Run. */
@@ -120,6 +128,20 @@ export interface Forge {
    * Empty when the remote cannot be reached.
    */
   listBranches(projectId: number): Promise<{ default: string; branches: string[] }>;
+  /**
+   * Brings what New Run and the Workflows page read up to date, in the background of a page (pol-09): asks the remote for
+   * its branch names (one round trip) and fetches the main branch and `baseBranch` only when they moved, never every
+   * branch. At most one at a time per Project (callers at once share it) and one per minute per Base branch (a later
+   * call answers unchanged). `changed` says whether a reread would show something new; a remote out of reach is a
+   * `problem`, never an error.
+   */
+  refreshProject(projectId: number, baseBranch?: string | null): Promise<RefreshOutcome>;
+  /**
+   * Sets the Project's main branch: what a Run starts from and what is read when no Base branch is given. Refused (an
+   * InvalidInputError) when it is blank or the remote does not have it, or cannot be asked. Forgequor never asks the
+   * remote for its default branch on its own.
+   */
+  setDefaultBranch(projectId: number, branch: string): Promise<Project>;
   /**
    * The Workflows a Project can launch, for its Run form: the built-in ones and those of the Project's own
    * `forgequor/workflows/*.yaml`, read from `baseBranch` (the default branch when none) freshly fetched. A Project Workflow named like a built-in
@@ -362,6 +384,8 @@ function toCheck(r: Record<string, any>): CheckResult {
 const QUOTA_RETRY_MS = 15 * 60 * 1000;
 const DEFAULT_STEP_TIMEOUT_MS = 60 * 60 * 1000;
 const DEFAULT_DUPLICATE_LAUNCH_MS = 10_000;
+/** How long after a background refresh of a Project (and Base branch) another one is skipped. */
+const REFRESH_WINDOW_MS = 60_000;
 
 /** How long abandoning waits for a Run's work to stop before removing its worktree anyway. */
 const ARCHIVE_WAIT_MS = 2000;
@@ -1024,42 +1048,69 @@ export function createForge(deps: ForgeDeps): Forge {
     }
   }
 
-  /** Fetches the Project's remote and returns its default branch, remembered on the Project. */
-  async function freshDefaultBranch(projectId: number, localPath: string): Promise<string> {
-    const fresh = await onePerRepository(localPath, () => refreshDefaultBranch(localPath));
-    await pool.query("UPDATE projects SET default_branch = $2 WHERE id = $1", [projectId, fresh]);
-    return fresh;
-  }
-
   /**
-   * The branch a Run is based on, the remote fetched now: `baseBranch` when it names one other than the default branch
-   * (it must exist on the remote), else the default branch. `branch` is what to read; `stored` is what the Run keeps
-   * (null for the default branch). Throws an InvalidBaseBranchError for a branch the remote does not hold or cannot be asked about.
+   * The branch a Run is based on, fetched now (that branch only, pol-09): `baseBranch` when given, else the Project's main
+   * branch (its `defaultBranch` setting). `branch` is what to read; `stored` is what the Run keeps (null for the main
+   * branch). Throws an InvalidBaseBranchError for a branch the remote does not hold, or a requested one it cannot be asked about.
    */
   async function freshBase(project: Project, baseBranch?: string | null): Promise<{ branch: string; stored: string | null }> {
     const requested = baseBranch?.trim() || null;
-    const fresh = await freshDefaultBranch(project.id, project.localPath).catch((e) => {
-      if (requested) throw new InvalidBaseBranchError(`Base branch "${requested}" could not be checked: the remote could not be reached (${e?.message ?? e}).`);
+    const branch = requested ?? project.defaultBranch;
+    // A fetch refspec reads `*` as a pattern: only an exact branch name may reach it.
+    if (/[*?[\]\\\s~^:]/.test(branch)) throw new InvalidBaseBranchError(`Base branch "${branch}" does not exist on the remote: pick one of its branches.`);
+    try {
+      await onePerRepository(project.localPath, () => fetchBranch(project.localPath, branch));
+    } catch (e: any) {
+      const detail = String(e?.message ?? e);
+      if (/couldn't find remote ref/i.test(detail)) throw new InvalidBaseBranchError(`Base branch "${branch}" does not exist on the remote: pick one of its branches.`);
+      if (requested) throw new InvalidBaseBranchError(`Base branch "${requested}" could not be checked: the remote could not be reached (${detail}).`);
       throw e;
-    });
-    if (!requested || requested === fresh) return { branch: fresh, stored: null };
-    const there = await remoteHasBranch(project.localPath, requested);
-    if (there !== true) {
-      throw new InvalidBaseBranchError(
-        there === false
-          ? `Base branch "${requested}" does not exist on the remote: pick one of its branches.`
-          : `Base branch "${requested}" could not be checked: the remote could not be reached.`,
-      );
     }
-    await fetchBranch(project.localPath, requested).catch((e) => {
-      throw new InvalidBaseBranchError(`Base branch "${requested}" could not be fetched: ${e?.message ?? e}`);
-    });
-    return { branch: requested, stored: requested };
+    return { branch, stored: requested && requested !== project.defaultBranch ? requested : null };
   }
 
-  /** The Workflows the Project can launch, its own read from `branch` (its default branch, fetched now when not given; null: none is read). */
-  async function projectWorkflows(project: Project, branch?: string | null): Promise<ResolvedWorkflow[]> {
-    return resolveWorkflows(project.localPath, branch === undefined ? await freshDefaultBranch(project.id, project.localPath) : branch, workflowKit());
+  /**
+   * The branch New Run and the Workflows page read, as last fetched (no call to the remote, pol-09): `baseBranch` when
+   * given, else the Project's main branch. A branch never fetched yet is fetched now, that branch only.
+   */
+  async function fetchedBase(project: Project, baseBranch?: string | null): Promise<string> {
+    const branch = baseBranch?.trim() || project.defaultBranch;
+    if ((await fetchedCommit(project.localPath, branch)) === null) await freshBase(project, baseBranch);
+    return branch;
+  }
+
+  /** The remote's branch names last heard by `refreshProject`, by Project: what New Run offers beyond those already fetched. */
+  const heardBranches = new Map<number, string[]>();
+  /** The background refreshes by Project and Base branch: one at a time, and at most one per REFRESH_WINDOW_MS. */
+  const refreshes = new Map<string, { at: number; done: boolean; result: Promise<RefreshOutcome> }>();
+
+  async function branchesOf(project: Project): Promise<string[]> {
+    const names = [...new Set([...(await fetchedBranches(project.localPath)), ...(heardBranches.get(project.id) ?? [])])].sort();
+    return names.includes(project.defaultBranch) ? [project.defaultBranch, ...names.filter((n) => n !== project.defaultBranch)] : names;
+  }
+
+  /** One refresh: asks the remote for its heads (one round trip), then fetches the main and Base branches only if they moved. */
+  async function refresh(project: Project, base: string): Promise<RefreshOutcome> {
+    return onePerRepository(project.localPath, async () => {
+      const heads = await remoteHeads(project.localPath);
+      if (heads === null) return { changed: false, problem: "The remote could not be reached: what is shown is as last fetched." };
+      const before = await branchesOf(project);
+      heardBranches.set(project.id, [...heads.keys()]);
+      let changed = (await branchesOf(project)).join("\n") !== before.join("\n");
+      for (const branch of new Set([project.defaultBranch, base])) {
+        const there = heads.get(branch);
+        if (there && there !== (await fetchedCommit(project.localPath, branch))) {
+          await fetchBranch(project.localPath, branch);
+          changed = true;
+        }
+      }
+      return { changed };
+    });
+  }
+
+  /** The Workflows the Project can launch, its own read from `branch` as last fetched (null: none is read). */
+  async function projectWorkflows(project: Project, branch: string | null): Promise<ResolvedWorkflow[]> {
+    return resolveWorkflows(project.localPath, branch, workflowKit());
   }
 
   /** What this Forgequor has code for, which a Workflow can only compose. */
@@ -1090,10 +1141,9 @@ export function createForge(deps: ForgeDeps): Forge {
       let baseBranch = run.baseBranch ?? project.defaultBranch;
       if (!existsSync(worktreePath)) {
         baseBranch = await onePerRepository(project.localPath, async () => {
-          const fresh = await refreshDefaultBranch(project.localPath);
-          await pool.query("UPDATE projects SET default_branch = $2 WHERE id = $1", [project.id, fresh]);
-          const base = run.baseBranch ?? fresh;
-          if (run.baseBranch) await fetchBranch(project.localPath, base);
+          // The Base branch only, as it is on the remote now: never every branch, never the remote's default (pol-09).
+          const base = run.baseBranch ?? project.defaultBranch;
+          await fetchBranch(project.localPath, base);
           await createRunWorktree({ repoRoot: project.localPath, baseBranch: base, branch, worktreePath });
           return base;
         });
@@ -1403,15 +1453,47 @@ export function createForge(deps: ForgeDeps): Forge {
       const { rows } = await pool.query(`SELECT ${COLUMNS} FROM projects WHERE id = $1`, [projectId]);
       if (!rows[0]) throw new Error(`No Project ${projectId}.`);
       const project = toProject(rows[0]);
-      const fresh = await freshDefaultBranch(projectId, project.localPath);
-      return { default: fresh, branches: await remoteBranches(project.localPath, fresh) };
+      return { default: project.defaultBranch, branches: await branchesOf(project) };
+    },
+
+    async refreshProject(projectId, baseBranch) {
+      const { rows } = await pool.query(`SELECT ${COLUMNS} FROM projects WHERE id = $1`, [projectId]);
+      if (!rows[0]) throw new Error(`No Project ${projectId}.`);
+      const project = toProject(rows[0]);
+      const base = baseBranch?.trim() || project.defaultBranch;
+      const key = `${projectId}:${base}`;
+      const at = now().getTime();
+      const last = refreshes.get(key);
+      if (last && !last.done) return last.result;
+      if (last && at - last.at < REFRESH_WINDOW_MS) return { changed: false };
+      const entry = { at, done: false, result: refresh(project, base) };
+      refreshes.set(key, entry);
+      try {
+        return await entry.result;
+      } finally {
+        entry.done = true;
+      }
+    },
+
+    async setDefaultBranch(projectId, branch) {
+      const name = branch.trim();
+      if (!name) throw new InvalidInputError("Give a branch name.");
+      const { rows: found } = await pool.query(`SELECT ${COLUMNS} FROM projects WHERE id = $1`, [projectId]);
+      if (!found[0]) throw new Error(`No Project ${projectId}.`);
+      const project = toProject(found[0]);
+      const there = await remoteHasBranch(project.localPath, name);
+      if (there === false) throw new InvalidInputError(`"${name}" does not exist on the remote: pick one of its branches.`);
+      if (there === null) throw new InvalidInputError(`"${name}" could not be checked: the remote could not be reached.`);
+      await onePerRepository(project.localPath, () => fetchBranch(project.localPath, name));
+      const { rows } = await pool.query(`UPDATE projects SET default_branch = $2 WHERE id = $1 RETURNING ${COLUMNS}`, [projectId, name]);
+      return toProject(rows[0]);
     },
 
     async artInfo(projectId, baseBranch) {
       const { rows } = await pool.query(`SELECT ${COLUMNS} FROM projects WHERE id = $1`, [projectId]);
       if (!rows[0]) throw new Error(`No Project ${projectId}.`);
       const project = toProject(rows[0]);
-      const { branch } = await freshBase(project, baseBranch);
+      const branch = await fetchedBase(project, baseBranch);
       const files = await listInBranch(project.localPath, branch);
       const images = files.filter((f) => f.endsWith(".png"));
       const text = await readInBranch(project.localPath, branch, project.artDirectionPath);
@@ -1429,7 +1511,7 @@ export function createForge(deps: ForgeDeps): Forge {
       if (!found[0]) throw new Error(`No Project ${projectId}.`);
       const project = toProject(found[0]);
       try {
-        const resolved = await projectWorkflows(project, (await freshBase(project, baseBranch)).branch);
+        const resolved = await projectWorkflows(project, await fetchedBase(project, baseBranch));
         return { workflows: resolved.map((r) => r.option), problem: null };
       } catch (e: any) {
         if (e instanceof InvalidBaseBranchError) throw e;

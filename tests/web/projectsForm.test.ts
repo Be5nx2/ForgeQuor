@@ -3,6 +3,7 @@ import { changedSections, commandsOf, draftOf, projectSubtitle, selectProject, s
 
 const project = {
   id: 1,
+  defaultBranch: "main",
   checks: ["npm test"],
   quickChecks: ["npm run quick"],
   widePaths: ["db"],
@@ -32,7 +33,8 @@ describe("changedSections", () => {
     d.setup = ["npm ci", "npm run gen"];
     d.widePaths = ["db", "package.json"];
     d.checks = [];
-    expect(changedSections(project, d)).toEqual(["checks", "quickChecks", "setup", "concurrency", "art", "skillPacks"]);
+    d.defaultBranch = "develop";
+    expect(changedSections(project, d)).toEqual(["mainBranch", "checks", "quickChecks", "setup", "concurrency", "art", "skillPacks"]);
   });
 
   it("saves the Quick Checks and the Wide Paths together, when either changes, ignoring blank rows", () => {
@@ -46,6 +48,12 @@ describe("changedSections", () => {
     expect(changedSections(project, wide)).toEqual([]);
     wide.widePaths = ["src"];
     expect(changedSections(project, wide)).toEqual(["quickChecks"]);
+  });
+
+  it("ignores padding around the main branch", () => {
+    const d = draftOf(project);
+    d.defaultBranch = " main ";
+    expect(changedSections(project, d)).toEqual([]);
   });
 
   it("does not share its lists with the project", () => {

@@ -529,10 +529,11 @@ describe("references, default size and safe replacement", () => {
     await forge.whenIdle();
   });
 
-  it("gives the Run form the PNGs and the Art Direction facts of the freshly fetched default branch", async () => {
+  it("gives the Run form the PNGs and the Art Direction facts of the default branch as last fetched", async () => {
     const { project, remote } = await projectWithRemote();
     remote.advance("assets/late.png", "p");
     remote.advance("docs/ART_DIRECTION.md", "# Art\nDefault size: 24x24\n");
+    await forge.refreshProject(project.id);
 
     const info = await forge.artInfo(project.id);
 

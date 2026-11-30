@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from "vue";
-import { getJson, type Project, type WorkflowList } from "../api";
+import { getJson, postJson, type Project, type WorkflowList } from "../api";
+import { freshen } from "../newRun";
 import EmptyState from "../components/EmptyState.vue";
 import ErrorState from "../components/ErrorState.vue";
 import LoadingState from "../components/LoadingState.vue";
@@ -27,12 +28,19 @@ async function loadProjects() {
   }
 }
 
+/** Shows the Workflows as the clone holds them at once, then refreshes the Project in the background and rereads them if they moved (pol-09). */
 async function loadWorkflows() {
+  await readWorkflows();
   const id = projectId.value;
-  list.value = { workflows: [], problem: null };
+  if (id) void freshen(() => postJson<{ changed: boolean }>(`/api/projects/${id}/refresh`, {}), () => readWorkflows({ keep: true }));
+}
+
+async function readWorkflows({ keep = false }: { keep?: boolean } = {}) {
+  const id = projectId.value;
+  if (!keep) list.value = { workflows: [], problem: null };
   error.value = "";
   if (!id) return;
-  loading.value = true;
+  if (!keep) loading.value = true;
   try {
     const fetched = await getJson<WorkflowList>(`/api/projects/${id}/workflows`);
     if (projectId.value === id) list.value = fetched;

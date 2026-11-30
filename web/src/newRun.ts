@@ -134,3 +134,17 @@ export function oneAtATime<T>(launch: () => Promise<T>, onPending: (pending: boo
     }
   };
 }
+
+/**
+ * The background half of a page that reads a Project (pol-09): the page shows what the clone holds at once, then asks
+ * for a refresh and reads again only when it changed something. A failed refresh leaves what is shown as it is.
+ */
+export async function freshen(refresh: () => Promise<{ changed: boolean }>, reread: () => Promise<void>): Promise<void> {
+  let changed = false;
+  try {
+    changed = (await refresh()).changed;
+  } catch {
+    return;
+  }
+  if (changed) await reread();
+}

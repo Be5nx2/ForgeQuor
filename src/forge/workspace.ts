@@ -83,16 +83,6 @@ export function slugify(text: string, max = 40): string {
     .replace(/-+$/, "");
 }
 
-/**
- * Asks the remote for its current default branch and fetches it, so a stale `origin/HEAD` is never used.
- * Returns the default branch name.
- */
-export async function refreshDefaultBranch(repoRoot: string): Promise<string> {
-  await gitOrThrow(repoRoot, "fetch", "origin");
-  await gitOrThrow(repoRoot, "remote", "set-head", "origin", "-a");
-  return (await gitOrThrow(repoRoot, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")).replace(/^origin\//, "");
-}
-
 /** Adds `patterns` to the repository's local exclude file (those not there yet), so they are never committed and the Project's own files stay as they are. */
 export async function excludeFromGit(worktreePath: string, ...patterns: string[]): Promise<void> {
   const exclude = resolve(worktreePath, await gitOrThrow(worktreePath, "rev-parse", "--git-path", "info/exclude"));
@@ -175,11 +165,27 @@ export async function runNotesInBranch(worktreePath: string, baseBranch: string)
   return [...new Set(out.split("\n").filter(Boolean))];
 }
 
-/** The branches of the remote `origin` (as it answers now), sorted, `first` leading when it is among them. Empty when the remote cannot be asked. */
-export async function remoteBranches(repoRoot: string, first?: string): Promise<string[]> {
+/** The heads of the remote `origin` as it answers now, by name, with their commit; null when the remote cannot be asked. One round trip, nothing fetched. */
+export async function remoteHeads(repoRoot: string): Promise<Map<string, string> | null> {
   const out = await git(repoRoot, "ls-remote", "--heads", "origin");
-  const names = (out ?? "").split("\n").map((l) => l.split("\t")[1]?.replace(/^refs\/heads\//, "")).filter((n): n is string => !!n).sort();
-  return first && names.includes(first) ? [first, ...names.filter((n) => n !== first)] : names;
+  if (out === null) return null;
+  const heads = new Map<string, string>();
+  for (const line of out.split("\n")) {
+    const [sha, ref] = line.split("\t");
+    if (sha && ref?.startsWith("refs/heads/")) heads.set(ref.slice("refs/heads/".length), sha);
+  }
+  return heads;
+}
+
+/** The remote's branches as last fetched into the clone (`origin/*`, without `origin/HEAD`), sorted. No call to the remote. */
+export async function fetchedBranches(repoRoot: string): Promise<string[]> {
+  const out = await git(repoRoot, "for-each-ref", "--format=%(refname:lstrip=3)", "refs/remotes/origin");
+  return (out ?? "").split("\n").filter((n) => n && n !== "HEAD").sort();
+}
+
+/** The commit of `origin/<branch>` as last fetched into the clone, or null when it was never fetched. */
+export async function fetchedCommit(repoRoot: string, branch: string): Promise<string | null> {
+  return git(repoRoot, "rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}`);
 }
 
 /** Whether the remote `origin` holds `branch`; null when it cannot be told (no network, no remote). */

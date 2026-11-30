@@ -219,9 +219,10 @@ steps:
 });
 
 describe("the branches a Run can start from", () => {
-  it("lists the remote's branches, the default branch first", async () => {
+  it("lists the remote's branches as last heard, the default branch first", async () => {
     const { project, remote } = await projectWithIntegration();
     remote.createBranch("alpha");
+    await forge.refreshProject(project.id);
 
     const branches = await forge.listBranches(project.id);
 

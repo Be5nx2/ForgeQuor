@@ -83,10 +83,11 @@ describe("listing a Project's Workflows", () => {
     ]);
   });
 
-  it("adds the Workflows of forgequor/workflows/*.yaml on the freshly fetched default branch, marked Project", async () => {
+  it("adds the Workflows of forgequor/workflows/*.yaml on the default branch as last fetched, marked Project", async () => {
     const { project, remote } = await projectWithRemote();
     remote.advance(workflowFile("hotfix"), HOTFIX);
     remote.advance("forgequor/workflows/notes.txt", "not a Workflow");
+    await forge.refreshProject(project.id);
 
     const { workflows } = await forge.listWorkflows(project.id);
 
@@ -98,6 +99,8 @@ describe("listing a Project's Workflows", () => {
     const { project, remote } = await projectWithRemote();
     const other = await projectWithRemote();
     remote.advance(workflowFile("developer"), HOTFIX.replace("name: hotfix", "name: developer"));
+    await forge.refreshProject(project.id);
+    await forge.refreshProject(other.project.id);
 
     const mine = (await forge.listWorkflows(project.id)).workflows.filter((w) => w.name === "developer");
     const theirs = (await forge.listWorkflows(other.project.id)).workflows.filter((w) => w.name === "developer");
@@ -113,6 +116,7 @@ describe("listing a Project's Workflows", () => {
     remote.advance(workflowFile("misnamed"), HOTFIX);
     remote.advance(workflowFile("silent"), HOTFIX.replace("name: hotfix", "name: silent").replace("inputs: [task]", ""));
     remote.advance(workflowFile("moods"), HOTFIX.replace("name: hotfix", "name: moods").replace("[task]", "[task, mood]"));
+    await forge.refreshProject(project.id);
 
     const listed = new Map((await forge.listWorkflows(project.id)).workflows.map((w) => [w.name, w]));
 
@@ -124,14 +128,16 @@ describe("listing a Project's Workflows", () => {
     expect(listed.get("moods")!.errors[0]!.message).toContain("Unknown input");
   });
 
-  it("lists only the built-in Workflows, saying why, when the remote cannot be read", async () => {
-    const { project, repo } = await projectWithRemote();
+  it("lists the Workflows as last fetched when the remote cannot be reached", async () => {
+    const { project, repo, remote } = await projectWithRemote();
+    remote.advance(workflowFile("hotfix"), HOTFIX);
+    await forge.refreshProject(project.id);
     git(repo.path, "remote", "set-url", "origin", join(repo.path, "nowhere"));
 
     const { workflows, problem } = await forge.listWorkflows(project.id);
 
-    expect(workflows.map((w) => w.name)).toEqual(["developer", "bugfix", "feature", "assets"]);
-    expect(problem).toContain("could not be read");
+    expect(workflows.map((w) => w.name)).toContain("hotfix");
+    expect(problem).toBeNull();
   });
 });
 
@@ -189,6 +195,7 @@ describe("launching a Project Workflow", () => {
       workflowFile("gallery"),
       "name: gallery\ninputs: [assets]\nsteps:\n  - id: draw\n    type: artist\n  - id: review\n    type: gate\n    gate: asset\n    needs: [draw]\n    on_reject: draw\n  - id: publish\n    type: publish\n    needs: [review]\n",
     );
+    await forge.refreshProject(project.id);
 
     expect((await forge.listWorkflows(project.id)).workflows.find((w) => w.name === "gallery")).toMatchObject({ origin: "project", inputs: ["assets"], errors: [] });
     await expect(forge.startRun({ projectId: project.id, workflow: "gallery", assets: [] })).rejects.toThrow("at least one Asset Request");

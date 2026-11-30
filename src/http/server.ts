@@ -161,6 +161,30 @@ export async function createServer(deps: {
   });
 
   /** GET /api/projects/:id/branches  answers `{ default, branches }`: the remote's branches, the default one first. */
+  /**
+   * POST /api/projects/:id/refresh  body: { baseBranch?: string }
+   * Brings what New Run and the Workflows page read up to date (see `Forge.refreshProject`); the page calls it after
+   * showing what it has, and reads again when `changed`. 404 for an unknown Project.
+   */
+  app.post<{ Params: { id: string }; Body: { baseBranch?: unknown } }>("/api/projects/:id/refresh", async (req, reply) => {
+    const baseBranch = typeof req.body?.baseBranch === "string" ? req.body.baseBranch : undefined;
+    try {
+      return await deps.forge.refreshProject(Number(req.params.id), baseBranch);
+    } catch (e: any) {
+      return reply.code(/^No Project/.test(e.message) ? 404 : 500).send({ error: e.message });
+    }
+  });
+
+  app.put<{ Params: { id: string }; Body: { branch?: unknown } }>("/api/projects/:id/default-branch", async (req, reply) => {
+    const branch = req.body?.branch;
+    if (typeof branch !== "string") return reply.code(400).send({ error: "branch must be a branch name." });
+    try {
+      return await deps.forge.setDefaultBranch(Number(req.params.id), branch);
+    } catch (e: any) {
+      return reply.code(e instanceof InvalidInputError ? 400 : 404).send({ error: e.message });
+    }
+  });
+
   app.get<{ Params: { id: string } }>("/api/projects/:id/branches", async (req, reply) => {
     try {
       return await deps.forge.listBranches(Number(req.params.id));

@@ -233,15 +233,15 @@ describe("the Run's starting point", () => {
     expect(readFileSync(join(run.worktreePath!, "level-2.txt"), "utf8")).toBe("new level\n");
   });
 
-  it("follows the remote's default branch when it changed since registration", async () => {
+  it("starts from the Project's main branch, not from a default branch the remote changed since registration", async () => {
     const { project, remote } = await projectWithRemote();
     remote.setDefaultBranch("trunk");
     remote.advance("only-on-trunk.txt", "trunk\n", { branch: "trunk" });
 
     const run = await runToEnd(project);
 
-    expect(existsSync(join(run.worktreePath!, "only-on-trunk.txt"))).toBe(true);
-    expect((await forge.listProjects()).find((p) => p.id === project.id)?.defaultBranch).toBe("trunk");
+    expect(existsSync(join(run.worktreePath!, "only-on-trunk.txt"))).toBe(false);
+    expect((await forge.listProjects()).find((p) => p.id === project.id)?.defaultBranch).toBe("main");
   });
 
   it("gives each Run its own worktree and branch", async () => {
