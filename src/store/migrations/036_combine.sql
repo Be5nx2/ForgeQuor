@@ -5,3 +5,7 @@ CREATE TABLE combine_branches (
   branch TEXT NOT NULL,
   PRIMARY KEY (run_id, position)
 );
+
+-- The branch name the human asked for at launch; the Run's own branch takes it when its worktree is made. Kept apart from
+-- runs.branch so that nothing takes it for a branch the Run already made or pushed.
+ALTER TABLE runs ADD COLUMN requested_branch TEXT;

@@ -13,6 +13,7 @@ import { loadBuiltInWorkflow, type StepDefinition } from "./workflow-definition.
 import type { RunInput, RunPlan, Workflow, WorkflowContext } from "./workflow.js";
 import {
   branchCommitSubjects,
+  branchDiffStat,
   combinedBranches,
   commitSquash,
   dropSquash,
@@ -40,6 +41,11 @@ function createCombineStore(pool: pg.Pool) {
     async branchesOf(runId: number): Promise<string[]> {
       const { rows } = await pool.query("SELECT branch FROM combine_branches WHERE run_id = $1 ORDER BY position", [runId]);
       return rows.map((r) => r.branch);
+    },
+    /** The next attempt number of the Combiner in the Run: it may be asked once per branch, and again after a restart. */
+    async nextCombinerAttempt(runId: number): Promise<number> {
+      const { rows } = await pool.query("SELECT count(*)::int AS n FROM step_attempts WHERE run_id = $1 AND step = 'combiner'", [runId]);
+      return rows[0].n + 1;
     },
     async insert(client: pg.PoolClient, runId: number, branches: string[]): Promise<void> {
       for (const [position, branch] of branches.entries()) {
@@ -79,8 +85,8 @@ export function combinePlan(store: CombineStore, input: RunInput): RunPlan {
     },
     async store(client, runId) {
       await store.insert(client, runId, branches);
-      // The Run works on that branch from the start: its worktree is created under this name.
-      if (branchName) await client.query("UPDATE runs SET branch = $2 WHERE id = $1", [runId, branchName]);
+      // The Run's worktree is made under that name; runs.branch is only set then, as for any Run.
+      if (branchName) await client.query("UPDATE runs SET requested_branch = $2 WHERE id = $1", [runId, branchName]);
     },
   };
 }
@@ -114,12 +120,13 @@ export function combineStepType(store: CombineStore, codeHost: CodeHost): StepTy
         if (!(await ctx.stillRunning())) return stop;
         await fetchBranch(ctx.worktreePath, branch);
         const conflicts = await squashBranch(ctx.worktreePath, branch);
-        const pr = await codeHost.openPullRequestOf({ owner: ctx.project.remoteOwner, repo: ctx.project.remoteName, branch }).catch(() => null);
-        let message = pr ? `${pr.title} (#${pr.number})` : null;
+        const pr = await pullRequestOf(codeHost, ctx, branch);
+        let message = pr ? titled(pr) : null;
         if (conflicts.length || !message) {
-          const outcome = await askCombiner(ctx, step.id, branches.indexOf(branch) + 1, branch, conflicts, !message);
+          const outcome = await askCombiner(ctx, { stepId: step.id, attempt: await store.nextCombinerAttempt(ctx.run.id), branch, conflicts, wantsMessage: !message });
           if (outcome === "stopped") return stop;
-          const still = [...new Set([...filesWithConflictMarkers(ctx.worktreePath, conflicts), ...(await unmergedFiles(ctx.worktreePath)).filter((f) => !conflicts.includes(f) || filesWithConflictMarkers(ctx.worktreePath, [f]).length)])];
+          // Unresolved: still in conflict for git (the Combiner stages what it resolves), or still holding a conflict marker.
+          const still = [...new Set([...(await unmergedFiles(ctx.worktreePath)), ...filesWithConflictMarkers(ctx.worktreePath, conflicts)])].sort();
           if (still.length) {
             await dropSquash(ctx.worktreePath);
             await ctx.openGate("escalation", `The conflict squashing branch "${branch}" could not be resolved.`, `Branch: ${branch}\nFiles still in conflict:\n${still.join("\n")}`);
@@ -135,14 +142,38 @@ export function combineStepType(store: CombineStore, codeHost: CodeHost): StepTy
   };
 }
 
+/** "<title> (#n)", as a GitHub squash-merge titles its commit; a title that already ends with its number keeps it once. */
+export function titled(pr: { number: number; title: string }): string {
+  const suffix = `(#${pr.number})`;
+  return pr.title.trimEnd().endsWith(suffix) ? pr.title.trimEnd() : `${pr.title.trimEnd()} ${suffix}`;
+}
+
+/** The branch's open pull request; null when it has none, or when the code host cannot be asked (said in the log). */
+async function pullRequestOf(codeHost: CodeHost, ctx: WorkflowContext, branch: string) {
+  return codeHost.openPullRequestOf({ owner: ctx.project.remoteOwner, repo: ctx.project.remoteName, branch }).catch((e) => {
+    console.warn(`Run ${ctx.run.id}: the pull request of ${branch} could not be read (${e?.message ?? e}); its commit message is written instead.`);
+    return null;
+  });
+}
+
+interface CombinerAsk {
+  stepId: string;
+  attempt: number;
+  branch: string;
+  conflicts: string[];
+  wantsMessage: boolean;
+}
+
 /** Runs the Combiner on the squash of `branch`: resolve `conflicts`, and write a commit message when asked. */
-async function askCombiner(ctx: WorkflowContext, stepId: string, attempt: number, branch: string, conflicts: string[], wantsMessage: boolean): Promise<"done" | "stopped"> {
+async function askCombiner(ctx: WorkflowContext, { stepId, attempt, branch, conflicts, wantsMessage }: CombinerAsk): Promise<"done" | "stopped"> {
   const seat = await requireSeat(ctx, "developer", "Combiner");
   if (!seat) return "stopped";
   rmSync(join(ctx.worktreePath, COMBINE_MESSAGE_FILE), { force: true });
   const asks = [
     conflicts.length ? `Branch "${branch}" was squash-merged and these files are in conflict:\n${conflicts.map((f) => `- ${f}`).join("\n")}\nResolve every conflict, keeping the intent of both sides, and stage the files.` : `Branch "${branch}" was squash-merged cleanly.`,
-    wantsMessage ? `It has no open pull request: write the commit message of its squash to ${COMBINE_MESSAGE_FILE}. Its commits, oldest first:\n${(await branchCommitSubjects(ctx.worktreePath, branch, ctx.baseBranch).catch(() => [])).map((s) => `- ${s}`).join("\n")}` : null,
+    wantsMessage
+      ? `It has no open pull request: write the commit message of its squash to ${COMBINE_MESSAGE_FILE}. Its commits, oldest first:\n${(await branchCommitSubjects(ctx.worktreePath, branch, ctx.baseBranch).catch(() => [])).map((s) => `- ${s}`).join("\n")}\n\nWhat it changes:\n${await branchDiffStat(ctx.worktreePath, branch, ctx.baseBranch).catch(() => "(could not be read)")}`
+      : null,
   ];
   const result = await runAgentStep(ctx, seat, {
     name: "combiner",
@@ -160,7 +191,8 @@ function readMessage(worktreePath: string): string | null {
   if (!existsSync(file)) return null;
   const line = readFileSync(file, "utf8").split("\n").map((l) => l.trim()).find(Boolean) ?? null;
   rmSync(file, { force: true });
-  return line && line.length <= 72 ? line : null;
+  // Over 72 characters, the line is cut at a word rather than thrown away.
+  return line && line.length > 72 ? `${line.slice(0, 72).replace(/\s+\S*$/, "").trimEnd()}` : line;
 }
 
 /** When nothing better was given: the branch's only commit subject, else a plain line naming the branch. */
@@ -181,7 +213,7 @@ export function createCombineWorkflow(store: CombineStore, codeHost: CodeHost): 
         const branches = await store.branchesOf(ctx.run.id);
         const lines = await Promise.all(
           branches.map(async (b) => {
-            const pr = await codeHost.openPullRequestOf({ owner: ctx.project.remoteOwner, repo: ctx.project.remoteName, branch: b }).catch(() => null);
+            const pr = await pullRequestOf(codeHost, ctx, b);
             return `- \`${b}\`${pr ? `: #${pr.number} ${pr.title}` : ""}`;
           }),
         );

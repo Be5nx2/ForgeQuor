@@ -1149,7 +1149,8 @@ export function createForge(deps: ForgeDeps): Forge {
   /** Prepares the Run's worktree, then hands the Run to its Workflow. Any failure opens an Escalation. */
   async function work(run: Run, project: Project, stop: AbortSignal) {
     try {
-      const branch = run.branch ?? `forgequor/${run.id}-${slugify(run.title) || "run"}`;
+      const requested = run.branch ? null : (await pool.query("SELECT requested_branch FROM runs WHERE id = $1", [run.id])).rows[0]?.requested_branch;
+      const branch = run.branch ?? requested ?? `forgequor/${run.id}-${slugify(run.title) || "run"}`;
       const worktreePath = run.worktreePath ?? join(deps.worktreesRoot, `${slugify(project.name)}-${project.id}`, `run-${run.id}`);
       let baseBranch = run.baseBranch ?? project.defaultBranch;
       if (!existsSync(worktreePath)) {

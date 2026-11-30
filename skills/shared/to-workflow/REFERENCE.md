@@ -52,7 +52,7 @@ The Artist draws each Asset Request. Pair it with an `asset` Gate whose `on_reje
 
 ### `combine`
 
-Squashes the Run's `branches` (picked at launch, at least 2, in order) into the Run's branch, one commit per branch; the Combiner resolves conflicts, and one it cannot resolve opens an Escalation. Sent back (`on_reject` of a later Step pointing at it), it is the Developer's, on the combined branch. Needs the `branches` input.
+Squashes the Run's `branches` (picked at launch: at least 2 distinct remote branches, in order, plus an optional name for the new branch that must not exist on the remote) into the Run's branch, one commit per branch; the Combiner resolves conflicts, and one it cannot resolve opens an Escalation. Sent back (`on_reject` of a later Step pointing at it), it is the Developer's, on the combined branch. Needs the `branches` input.
 
 ### `review`
 

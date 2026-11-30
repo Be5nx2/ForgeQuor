@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type pg from "pg";
+import { titled } from "../../src/forge/combine.js";
 import { createForge, type Forge, type Project, type RunDetail } from "../../src/forge/forge.js";
 import type { StepRequest } from "../../src/runner/runner.js";
 import { createTestDatabase } from "../harness/database.js";
@@ -189,5 +190,12 @@ describe("launching a combine Run", () => {
     const combineOption = (await forge.listWorkflows(project.id)).workflows.find((w) => w.name === "combine");
 
     expect(combineOption).toMatchObject({ origin: "built-in", inputs: ["branches", "review"], reviewDefault: "solo", errors: [] });
+  });
+});
+
+describe("the commit title taken from a pull request", () => {
+  it("adds the number once, as a GitHub squash-merge does, and never twice", () => {
+    expect(titled({ number: 7, title: "feat: add a" })).toBe("feat: add a (#7)");
+    expect(titled({ number: 7, title: "feat: add a (#7) " })).toBe("feat: add a (#7)");
   });
 });

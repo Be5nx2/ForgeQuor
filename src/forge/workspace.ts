@@ -373,8 +373,11 @@ export async function combinedBranches(worktreePath: string, baseBranch: string)
  * in conflict (empty when it applied cleanly). The worktree must be clean.
  */
 export async function squashBranch(worktreePath: string, branch: string): Promise<string[]> {
-  await git(worktreePath, "merge", "--squash", "--no-commit", `origin/${branch}`);
-  return unmergedFiles(worktreePath);
+  const applied = (await git(worktreePath, "merge", "--squash", "--no-commit", `origin/${branch}`)) !== null;
+  const conflicts = await unmergedFiles(worktreePath);
+  // A merge that failed with nothing in conflict (no such ref, unrelated histories) is no squash at all: never record it as applied.
+  if (!applied && !conflicts.length) throw new Error(`git merge --squash origin/${branch} failed with no conflict to resolve.`);
+  return conflicts;
 }
 
 /** Files git still holds in conflict in the worktree. */
@@ -400,6 +403,11 @@ export async function commitSquash(worktreePath: string, branch: string, message
 export async function dropSquash(worktreePath: string): Promise<void> {
   await gitOrThrow(worktreePath, "reset", "-q", "--hard", "HEAD");
   await gitOrThrow(worktreePath, "clean", "-q", "-fd", "-e", RUN_NOTES_DIR);
+}
+
+/** What `origin/<branch>` changes against `origin/<baseBranch>`, file by file (`git diff --stat`). */
+export async function branchDiffStat(repoRoot: string, branch: string, baseBranch: string): Promise<string> {
+  return gitOrThrow(repoRoot, "diff", "--stat", `origin/${baseBranch}...origin/${branch}`);
 }
 
 /** The subjects of the commits `origin/<branch>` has and `origin/<baseBranch>` has not, oldest first. */
