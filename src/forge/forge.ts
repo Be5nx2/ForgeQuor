@@ -1198,10 +1198,11 @@ export function createForge(deps: ForgeDeps): Forge {
   }
 
   /**
-   * Launches by what was asked, for `duplicateLaunchMs`: the same request sent again (a double click, Enter after a
-   * click) is answered with the Run it already started, even while that one is still being created (pol-08).
+   * Launches by what was asked: the same request sent again (a double click, Enter after a click) is answered with the
+   * Run it already started, while that one is being created and for `duplicateLaunchMs` after (pol-08). `until` is null
+   * while the Run is being created: such a launch is never forgotten, however long the remote takes.
    */
-  const launches = new Map<string, { at: number; run: Promise<Run> }>();
+  const launches = new Map<string, { until: number | null; run: Promise<Run> }>();
 
   async function createRun({ projectId, trackerRef, workflow = "developer", seats, baseBranch, autopilot, ...input }: Parameters<Forge["startRun"]>[0]): Promise<Run> {
     // Refused before anything else, as the Team page refuses a bad change.
@@ -1411,19 +1412,25 @@ export function createForge(deps: ForgeDeps): Forge {
     },
 
     async startRun(request) {
+      if (duplicateLaunchMs <= 0) return createRun(request);
       const key = JSON.stringify(request);
       const at = now().getTime();
-      for (const [k, launch] of launches) if (at - launch.at >= duplicateLaunchMs) launches.delete(k);
-      const echoed = duplicateLaunchMs > 0 ? launches.get(key) : undefined;
-      if (echoed) {
-        const { rows } = await pool.query(`SELECT ${RUN_COLUMNS} FROM runs WHERE id = $1`, [(await echoed.run).id]);
-        return toRun(rows[0]);
+      for (const [k, launch] of launches) if (launch.until !== null && at >= launch.until) launches.delete(k);
+      const alreadyStarted = launches.get(key);
+      if (alreadyStarted) {
+        const { rows } = await pool.query(`SELECT ${RUN_COLUMNS} FROM runs WHERE id = $1`, [(await alreadyStarted.run).id]);
+        // A Run removed since (its Project removed) is no answer: the request starts a Run of its own.
+        if (rows[0]) return toRun(rows[0]);
+        if (launches.get(key) === alreadyStarted) launches.delete(key);
       }
-      const run = createRun(request);
-      if (duplicateLaunchMs > 0) launches.set(key, { at, run });
-      // A refused launch is not one to answer again: the same request, sent once more, is judged again.
-      run.catch(() => launches.get(key)?.run === run && launches.delete(key));
-      return run;
+      const launch: { until: number | null; run: Promise<Run> } = { until: null, run: createRun(request) };
+      launches.set(key, launch);
+      launch.run.then(
+        () => (launch.until = now().getTime() + duplicateLaunchMs),
+        // A refused launch is not one to answer again: the same request, sent once more, is judged again.
+        () => launches.get(key) === launch && launches.delete(key),
+      );
+      return launch.run;
     },
 
     offeredSkillPacks: () => offeredSkillPacks(skillsRoot),

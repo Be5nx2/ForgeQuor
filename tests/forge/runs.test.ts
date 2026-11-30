@@ -119,6 +119,33 @@ describe("the same launch sent more than once", () => {
     expect(await forge.listRuns({ projectId: project.id })).toHaveLength(1);
   });
 
+  it("answers an identical request with the Run still being created, however long that takes", async () => {
+    const { project } = await projectWithRemote();
+    fakeNow = new Date("2026-11-30T12:00:00Z");
+    const first = launch(project);
+
+    fakeNow = new Date("2026-11-30T12:00:30Z");
+    const again = launch(project);
+    const [a, b] = await Promise.all([first, again]);
+    await guarded.whenIdle();
+
+    expect(b.id).toBe(a.id);
+  });
+
+  it("counts the 10 seconds from when the Run was created", async () => {
+    const { project } = await projectWithRemote();
+    fakeNow = new Date("2026-11-30T12:00:00Z");
+    const first = launch(project);
+    fakeNow = new Date("2026-11-30T12:00:05Z");
+    await first;
+
+    fakeNow = new Date("2026-11-30T12:00:14Z");
+    const again = await launch(project);
+    await guarded.whenIdle();
+
+    expect(again.id).toBe((await first).id);
+  });
+
   it("starts a new Run for an identical request after 10 seconds", async () => {
     const { project } = await projectWithRemote();
     fakeNow = new Date("2026-11-30T12:00:00Z");
@@ -131,14 +158,18 @@ describe("the same launch sent more than once", () => {
     expect(later.id).not.toBe(first.id);
   });
 
-  it("starts both Runs when two different requests arrive together", async () => {
+  it("starts a Run for each different request arriving together (task or title)", async () => {
     const { project } = await projectWithRemote();
 
-    const [jump, run] = await Promise.all([launch(project, "Make the player jump."), launch(project, "Make the player run.")]);
+    const [jump, run, titled] = await Promise.all([
+      launch(project, "Make the player jump."),
+      launch(project, "Make the player run."),
+      guarded.startRun({ projectId: project.id, title: "Add a jump", task: "Make the player jump." }),
+    ]);
     await guarded.whenIdle();
 
-    expect(jump.id).not.toBe(run.id);
-    expect(await forge.listRuns({ projectId: project.id })).toHaveLength(2);
+    expect(new Set([jump.id, run.id, titled.id]).size).toBe(3);
+    expect(await forge.listRuns({ projectId: project.id })).toHaveLength(3);
   });
 
   it("lets the same request through again once a refused one has failed", async () => {

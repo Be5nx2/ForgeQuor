@@ -177,7 +177,8 @@ async function launch() {
     form.value = { ...form.value, task: "", title: "", trackerRef: "" };
     assets.value = [newAsset()];
     void loadSeats();
-    router.push(`/runs/${run.id}`);
+    // Awaited, so Start Run stays "Starting…" until the Run detail is shown.
+    await router.push(`/runs/${run.id}`);
   } catch (e: any) {
     error.value = e.message;
   }
