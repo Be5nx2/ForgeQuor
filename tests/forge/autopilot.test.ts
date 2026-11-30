@@ -379,6 +379,7 @@ describe("Orchestrator scope check with Directives", () => {
     expect(call.prompt).toContain("Files this change touches:");
     // (a) compare files and nature of change against every scope constraint
     expect(call.prompt).toContain("scope constraint");
+    expect(call.prompt).toContain("nature of the change");
     // (b) reject naming file and Directive
     expect(call.prompt).toContain("name the file");
     expect(call.prompt).toContain("Directive");
