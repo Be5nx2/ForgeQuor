@@ -115,3 +115,22 @@ export function quotaHint(statuses: QuotaFigures[]): string | null {
   if (spent.length) return `${spent.join(" and ")}'s Quota is used up: ${figures}.`;
   return `Both Quotas have room: ${figures}.`;
 }
+
+/**
+ * Wraps the launch so that only one is under way at a time: a click or Enter while one waits for its answer sends
+ * nothing and answers undefined. `onPending` hears when a launch starts (true) and when it answers or fails (false).
+ */
+export function oneAtATime<T>(launch: () => Promise<T>, onPending: (pending: boolean) => void = () => {}): () => Promise<T | undefined> {
+  let pending = false;
+  return async () => {
+    if (pending) return undefined;
+    pending = true;
+    onPending(true);
+    try {
+      return await launch();
+    } finally {
+      pending = false;
+      onPending(false);
+    }
+  };
+}

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { baseBranchToSend, gatesSentence, previewOf, quotaHint, type QuotaFigures } from "../../web/src/newRun.js";
+import { baseBranchToSend, gatesSentence, oneAtATime, previewOf, quotaHint, type QuotaFigures } from "../../web/src/newRun.js";
 import type { WorkflowOption } from "../../src/forge/types.js";
 
 const yaml = (name: string) => readFileSync(`src/forge/workflows/${name}.yaml`, "utf8");
@@ -105,5 +105,52 @@ describe("baseBranchToSend", () => {
 
   it("sends nothing while the branches are unknown", () => {
     expect(baseBranchToSend("", "")).toBeUndefined();
+  });
+});
+
+describe("oneAtATime", () => {
+  /** A launch the test answers by hand, as the server would after a few seconds. */
+  function slowLaunch() {
+    const answers: Array<(id: number) => void> = [];
+    const launch = () => new Promise<number>((resolve) => answers.push(resolve));
+    return { launch, answers };
+  }
+
+  it("sends nothing while a launch is under way, and says it is under way", async () => {
+    const { launch, answers } = slowLaunch();
+    const seen: boolean[] = [];
+    const start = oneAtATime(launch, (pending) => seen.push(pending));
+
+    const first = start();
+    void start();
+    void start();
+    expect(answers).toHaveLength(1);
+    answers[0]!(7);
+
+    expect(await first).toBe(7);
+    expect(seen).toEqual([true, false]);
+  });
+
+  it("lets a new launch through once the previous one has answered or failed", async () => {
+    let calls = 0;
+    const start = oneAtATime(async () => {
+      calls++;
+      if (calls === 1) throw new Error("Unknown Workflow");
+      return calls;
+    });
+
+    await expect(start()).rejects.toThrow("Unknown Workflow");
+    expect(await start()).toBe(2);
+  });
+
+  it("answers an ignored launch with nothing", async () => {
+    const { launch, answers } = slowLaunch();
+    const start = oneAtATime(launch);
+
+    void start();
+    const ignored = await start();
+    answers[0]!(1);
+
+    expect(ignored).toBeUndefined();
   });
 });

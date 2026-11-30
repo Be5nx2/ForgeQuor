@@ -120,7 +120,7 @@ const others: Forge[] = [];
 let counter = 0;
 
 function forgeWith(overrides: Partial<ForgeDeps> = {}): Forge {
-  const created = createForge({ pool, runner, codeHost, worktreesRoot: worktrees, extensions: [TEAM], ...overrides });
+  const created = createForge({ pool, runner, codeHost, worktreesRoot: worktrees, extensions: [TEAM], duplicateLaunchMs: 0, ...overrides });
   others.push(created);
   return created;
 }

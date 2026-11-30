@@ -259,6 +259,11 @@ export interface ForgeDeps {
   skillsRoot?: string;
   /** The clock, so tests can move time. */
   now?: () => Date;
+  /**
+   * How long the same launch request sent again is answered with the Run it already started instead of a new one
+   * (a double click on Start Run). Default: 10 seconds; 0 lets every request start its own Run.
+   */
+  duplicateLaunchMs?: number;
   /** The timer, so tests can move time: runs a task every so many milliseconds. Default: the real one. */
   every?: Every;
   /** Tells the human a Run needs them (Gate, Escalation, Quota Pause) or ended outside Forgequor. Default: a silent one. */
@@ -348,6 +353,7 @@ function toCheck(r: Record<string, any>): CheckResult {
 /** How long a Run stays Paused when the Runner did not say when its Quota comes back. */
 const QUOTA_RETRY_MS = 15 * 60 * 1000;
 const DEFAULT_STEP_TIMEOUT_MS = 60 * 60 * 1000;
+const DEFAULT_DUPLICATE_LAUNCH_MS = 10_000;
 
 /** How long abandoning waits for a Run's work to stop before removing its worktree anyway. */
 const ARCHIVE_WAIT_MS = 2000;
@@ -475,6 +481,7 @@ export function createForge(deps: ForgeDeps): Forge {
     return buildSeats(runners, frozen ?? {});
   }
   const stepTimeoutMs = deps.stepTimeoutMs ?? DEFAULT_STEP_TIMEOUT_MS;
+  const duplicateLaunchMs = deps.duplicateLaunchMs ?? DEFAULT_DUPLICATE_LAUNCH_MS;
   const inFlight = new Set<Promise<void>>();
   /** What each Run is being worked on by right now, so that archiving waits for it to let go. */
   const working = new Map<number, Promise<void>>();
@@ -1190,6 +1197,65 @@ export function createForge(deps: ForgeDeps): Forge {
     return forge.getRun(gate.runId);
   }
 
+  /**
+   * Launches by what was asked: the same request sent again (a double click, Enter after a click) is answered with the
+   * Run it already started, while that one is being created and for `duplicateLaunchMs` after (pol-08). `until` is null
+   * while the Run is being created: such a launch is never forgotten, however long the remote takes.
+   */
+  const launches = new Map<string, { until: number | null; run: Promise<Run> }>();
+
+  async function createRun({ projectId, trackerRef, workflow = "developer", seats, baseBranch, autopilot, ...input }: Parameters<Forge["startRun"]>[0]): Promise<Run> {
+    // Refused before anything else, as the Team page refuses a bad change.
+    const seatOverrides = parseSeatOverrides(envSettings, seats, await teamStore.effective(), catalog);
+    const autopilotSettings = parseAutopilot(autopilot, [...gateKinds.keys()]);
+    const { rows: found } = await pool.query(`SELECT ${COLUMNS} FROM projects WHERE id = $1`, [projectId]);
+    if (!found[0]) throw new Error(`No Project ${projectId}.`);
+    const project = toProject(found[0]);
+    if (project.removingSince) throw new RunStateError(`Project ${project.name} is being removed: no Run can start on it.`);
+    // What a Run starts from is the default branch as it is on the remote now: fetched once, here, for the Project's
+    // Workflows and for whatever the launch checks ask of the repository. A remote out of reach leaves the Project's
+    // Workflows unread; the Run is still created and opens an Escalation when its worktree cannot be made.
+    let unreadable = "";
+    let base: { branch: string; stored: string | null } | null = null;
+    try {
+      base = await freshBase(project, baseBranch);
+    } catch (e: any) {
+      if (e instanceof InvalidBaseBranchError) throw e;
+      unreadable = ` (the Project's own Workflows could not be read: ${e?.message ?? e})`;
+    }
+    const branch = base?.branch ?? null;
+    const chosen = (await projectWorkflows(project, branch)).find((r) => r.option.name === workflow);
+    if (!chosen) throw new Error(`Unknown Workflow "${workflow}"${unreadable}.`);
+    if (!chosen.workflow) throw new Error(describeInvalid(chosen.option));
+    const flow = chosen.workflow;
+    const plan = flow.plan(input);
+    const review = reviewModeOf(flow, input.review);
+    // Refused now, not after a Quota-costly generation.
+    await plan.check?.({ project, exists: async (path) => branch !== null && (await existsInBranch(project.localPath, branch, path)) });
+    const client = await pool.connect();
+    let runId: number;
+    try {
+      await client.query("BEGIN");
+      const { rows } = await client.query(
+        `INSERT INTO runs (project_id, workflow, title, task, tracker_ref, state, definition, inputs, review_mode, seat_overrides, base_branch, autopilot)
+         VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9, $10, $11) RETURNING id`,
+        [projectId, workflow, plan.title, plan.task, trackerRef?.trim() || null, JSON.stringify(flow.definition), JSON.stringify(plan.given ?? flow.inputs), review, Object.keys(seatOverrides).length ? JSON.stringify(seatOverrides) : null, base?.stored ?? null, autopilotSettings ? JSON.stringify(autopilotSettings) : null],
+      );
+      runId = Number(rows[0].id);
+      await plan.store?.(client, runId, project);
+      await client.query("COMMIT");
+    } catch (e) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw e;
+    } finally {
+      client.release();
+    }
+    changed(runId);
+    await promote(projectId);
+    const { rows: current } = await pool.query(`SELECT ${RUN_COLUMNS} FROM runs WHERE id = $1`, [runId]);
+    return toRun(current[0]);
+  }
+
   const forge: Forge = {
     async registerProject({ path }) {
       const repo = await inspectRepository(path);
@@ -1345,56 +1411,26 @@ export function createForge(deps: ForgeDeps): Forge {
       return validateWorkflowText(yaml, workflowKit());
     },
 
-    async startRun({ projectId, trackerRef, workflow = "developer", seats, baseBranch, autopilot, ...input }) {
-      // Refused before anything else, as the Team page refuses a bad change.
-      const seatOverrides = parseSeatOverrides(envSettings, seats, await teamStore.effective(), catalog);
-      const autopilotSettings = parseAutopilot(autopilot, [...gateKinds.keys()]);
-      const { rows: found } = await pool.query(`SELECT ${COLUMNS} FROM projects WHERE id = $1`, [projectId]);
-      if (!found[0]) throw new Error(`No Project ${projectId}.`);
-      const project = toProject(found[0]);
-      if (project.removingSince) throw new RunStateError(`Project ${project.name} is being removed: no Run can start on it.`);
-      // What a Run starts from is the default branch as it is on the remote now: fetched once, here, for the Project's
-      // Workflows and for whatever the launch checks ask of the repository. A remote out of reach leaves the Project's
-      // Workflows unread; the Run is still created and opens an Escalation when its worktree cannot be made.
-      let unreadable = "";
-      let base: { branch: string; stored: string | null } | null = null;
-      try {
-        base = await freshBase(project, baseBranch);
-      } catch (e: any) {
-        if (e instanceof InvalidBaseBranchError) throw e;
-        unreadable = ` (the Project's own Workflows could not be read: ${e?.message ?? e})`;
+    async startRun(request) {
+      if (duplicateLaunchMs <= 0) return createRun(request);
+      const key = JSON.stringify(request);
+      const at = now().getTime();
+      for (const [k, launch] of launches) if (launch.until !== null && at >= launch.until) launches.delete(k);
+      const alreadyStarted = launches.get(key);
+      if (alreadyStarted) {
+        const { rows } = await pool.query(`SELECT ${RUN_COLUMNS} FROM runs WHERE id = $1`, [(await alreadyStarted.run).id]);
+        // A Run removed since (its Project removed) is no answer: the request starts a Run of its own.
+        if (rows[0]) return toRun(rows[0]);
+        if (launches.get(key) === alreadyStarted) launches.delete(key);
       }
-      const branch = base?.branch ?? null;
-      const chosen = (await projectWorkflows(project, branch)).find((r) => r.option.name === workflow);
-      if (!chosen) throw new Error(`Unknown Workflow "${workflow}"${unreadable}.`);
-      if (!chosen.workflow) throw new Error(describeInvalid(chosen.option));
-      const flow = chosen.workflow;
-      const plan = flow.plan(input);
-      const review = reviewModeOf(flow, input.review);
-      // Refused now, not after a Quota-costly generation.
-      await plan.check?.({ project, exists: async (path) => branch !== null && (await existsInBranch(project.localPath, branch, path)) });
-      const client = await pool.connect();
-      let runId: number;
-      try {
-        await client.query("BEGIN");
-        const { rows } = await client.query(
-          `INSERT INTO runs (project_id, workflow, title, task, tracker_ref, state, definition, inputs, review_mode, seat_overrides, base_branch, autopilot)
-           VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9, $10, $11) RETURNING id`,
-          [projectId, workflow, plan.title, plan.task, trackerRef?.trim() || null, JSON.stringify(flow.definition), JSON.stringify(plan.given ?? flow.inputs), review, Object.keys(seatOverrides).length ? JSON.stringify(seatOverrides) : null, base?.stored ?? null, autopilotSettings ? JSON.stringify(autopilotSettings) : null],
-        );
-        runId = Number(rows[0].id);
-        await plan.store?.(client, runId, project);
-        await client.query("COMMIT");
-      } catch (e) {
-        await client.query("ROLLBACK").catch(() => {});
-        throw e;
-      } finally {
-        client.release();
-      }
-      changed(runId);
-      await promote(projectId);
-      const { rows: current } = await pool.query(`SELECT ${RUN_COLUMNS} FROM runs WHERE id = $1`, [runId]);
-      return toRun(current[0]);
+      const launch: { until: number | null; run: Promise<Run> } = { until: null, run: createRun(request) };
+      launches.set(key, launch);
+      launch.run.then(
+        () => (launch.until = now().getTime() + duplicateLaunchMs),
+        // A refused launch is not one to answer again: the same request, sent once more, is judged again.
+        () => launches.get(key) === launch && launches.delete(key),
+      );
+      return launch.run;
     },
 
     offeredSkillPacks: () => offeredSkillPacks(skillsRoot),

@@ -31,7 +31,7 @@ function manualTimer() {
 }
 
 function newForge(extra: { archiveDays?: number; every?: ReturnType<typeof manualTimer>["every"] } = {}): Forge {
-  const f = createForge({ pool, runner, codeHost, worktreesRoot: worktrees, now: () => clock, ...extra });
+  const f = createForge({ pool, runner, codeHost, worktreesRoot: worktrees, now: () => clock, duplicateLaunchMs: 0, ...extra });
   forges.push(f);
   return f;
 }
