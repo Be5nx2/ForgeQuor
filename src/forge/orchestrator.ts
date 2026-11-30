@@ -5,6 +5,7 @@ import { describeDuration } from "../duration.js";
 import type { StepResult } from "../runner/runner.js";
 import { delegates } from "./autopilot.js";
 import { GateError } from "./errors.js";
+import { SANDBOXED_TESTS_RULE } from "./review.js";
 import { readReviewBrief, snapshotWorktree, changesBetween, changedFilesInRun } from "./workspace.js";
 import { sweepForbiddenChanges } from "./deliverables.js";
 import { createRunRecords } from "./run-records.js";
@@ -283,9 +284,17 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
             );
           })()
         : null;
+    // Whatever the Directives say: a test that leaves its sandbox is never approved (ap-09).
+    const sandboxBlock =
+      row.kind === "final"
+        ? `Tests: ${SANDBOXED_TESTS_RULE} Look for such a test in the Reviews, the Review Brief and the tests the diff adds or changes. ` +
+          `When the evidence shows one, reject, naming the test (file and test name) in your Feedback. ` +
+          `When you suspect one but cannot tell, give the Gate back (hand_back, no_recommendation) saying which test and why.`
+        : null;
     const parts: Array<string | null> = [
       `Directives from the human:\n${autopilot.directives || "(none)"}`,
       touchedFilesBlock,
+      sandboxBlock,
       `The Run: "${row.title}"\n\nTask:\n${row.task}`,
       `A ${row.kind} Gate is open. ${row.reason}${row.evidence ? `\n\nEvidence:\n${row.evidence}` : ""}`,
       ...(await material(row, turns)),
