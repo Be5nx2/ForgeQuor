@@ -4,6 +4,9 @@ All notable changes to Forgequor. Format: [Keep a Changelog](https://keepachange
 
 ## [Unreleased]
 
+### Fixed
+- Pull request titles now follow the Project's commit conventions: the Developer writes one line to `.forgequor/pr-title.md` (derived from CLAUDE.md, AGENTS.md, CONTRIBUTING.md and recent git log, ≤72 chars) and `publishPullRequest` uses it; missing, blank, multi-line or over-length files fall back to the Run's title; a new title on a later Iteration updates the existing PR via `gh pr edit --title`; the Run's own title in the UI is unchanged (ap-11).
+
 ### Changed
 - While the Orchestrator is deciding an open Gate, the Run detail header chip, the Gate block, and the Step in the rail say "The Orchestrator is deciding…" (with the Autopilot mark) instead of "Waiting for you"; the Runs list "Now" column says the same; the Gate buttons stay available with a note that the human's choice wins; detection lives in the tested `orchestratorDeciding` helper and updated `railOf` / `nowOf` front logic, derived from the existing API data (ap-12).
 - In the Run detail, each attempt's final text is now rendered as Markdown (lists, bold, code blocks) when it is not valid JSON, or as a 2-space-indented monospace block when it is; detection lives in a tested `attemptSummary` module; errors remain plain text (pol-07).
