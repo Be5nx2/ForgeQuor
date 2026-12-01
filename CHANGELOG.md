@@ -4,6 +4,9 @@ All notable changes to Forgequor. Format: [Keep a Changelog](https://keepachange
 
 ## [Unreleased]
 
+### Added
+- Role Guides: a Project names in `forgequor/roles.yaml` the files each Agent follows (an agent file, a review method), read from the Run's worktree and handed to the Agent in full after its own instructions; a broken roles file stops the Step at an Escalation saying why (rg-01).
+
 ### Fixed
 - One click on Start Run starts one Run: the button reads "Starting…" and ignores clicks and Enter until the server answers, and the Forge core answers the same launch request sent again within 10 seconds with the Run it already started (pol-08).
 - Pull request titles now follow the Project's commit conventions: the Developer writes one line to `.forgequor/pr-title.md` (derived from CLAUDE.md, AGENTS.md, CONTRIBUTING.md and recent git log, ≤72 chars) and `publishPullRequest` uses it; missing, blank, multi-line or over-length files fall back to the Run's title; a new title on a later Iteration updates the existing PR via `gh pr edit --title`; the Run's own title in the UI is unchanged (ap-11).

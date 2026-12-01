@@ -1,5 +1,6 @@
 import { describeDuration } from "../duration.js";
 import type { SessionRequest, StepResult } from "../runner/runner.js";
+import { roleGuidesFor } from "./role-guides.js";
 import { usedRecorder } from "./run-records.js";
 import type { AgentSeat, WorkflowContext } from "./workflow.js";
 
@@ -42,6 +43,14 @@ function thinkingKind(raw: string): "thinking" | undefined {
 
 export async function runAgentStep(ctx: WorkflowContext, seat: AgentSeat, step: AgentStep): Promise<Succeeded | null> {
   const { run, stop, stepTimeoutMs, worktreePath, records } = ctx;
+  const agent = step.title ?? `The ${step.name.charAt(0).toUpperCase()}${step.name.slice(1)}`;
+  // The Project's Role Guides travel with the branch, so they are read for each attempt; a broken one stops the Step before it starts.
+  const guides = roleGuidesFor(worktreePath, step.name);
+  if (!guides.ok) {
+    await ctx.openGate("escalation", `${agent}'s Role Guides cannot be read.`, guides.error);
+    return null;
+  }
+  const instructions = guides.text ? `${step.instructions}\n\n${guides.text}` : step.instructions;
   const attemptId = await records.startAttempt({
     step: step.name,
     attempt: step.attempt,
@@ -67,7 +76,7 @@ export async function runAgentStep(ctx: WorkflowContext, seat: AgentSeat, step: 
   const used = usedRecorder(records, attemptId, () => ctx.changed());
   try {
     result = await seat.runner.run(
-      { instructions: step.instructions, prompt: step.prompt, images: step.images, readonly: step.readonly, session: step.session, cwd: worktreePath, model: seat.model, effort: seat.effort, signal: abort.signal },
+      { instructions, prompt: step.prompt, images: step.images, readonly: step.readonly, session: step.session, cwd: worktreePath, model: seat.model, effort: seat.effort, signal: abort.signal },
       (e) => {
         if (e.raw) log.push(e.raw);
         used.hear(e);
@@ -84,7 +93,6 @@ export async function runAgentStep(ctx: WorkflowContext, seat: AgentSeat, step: 
   ctx.changed();
 
   if (!(await ctx.stillRunning())) return null;
-  const agent = step.title ?? `The ${step.name.charAt(0).toUpperCase()}${step.name.slice(1)}`;
   // A Step that finished on its own just as the timeout fired keeps its real result.
   if (timedOut && result.status === "failed") {
     await ctx.openGate("escalation", `${agent}'s Step timed out after ${describeDuration(stepTimeoutMs)} and was killed.`);

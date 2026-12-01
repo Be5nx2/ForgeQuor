@@ -1,16 +1,20 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { ROLE_GUIDES_FILE } from "../../src/forge/role-guides.js";
 import { runAgentStep } from "../../src/forge/step.js";
 import type { AgentSeat, WorkflowContext } from "../../src/forge/workflow.js";
 import type { StepResult } from "../../src/runner/runner.js";
 import { createFakeRunner } from "../harness/fake-runner.js";
 
 /** A context made of the operations the executor uses, recording what it is told. */
-function fakeContext(over: { stepTimeoutMs?: number; abandoned?: boolean } = {}) {
+function fakeContext(over: { stepTimeoutMs?: number; abandoned?: boolean; worktreePath?: string } = {}) {
   const seen = { gates: [] as unknown[][], pauses: [] as (Date | null)[], finished: [] as { status: string; log: string }[], events: [] as any[], started: [] as any[] };
   const stop = new AbortController();
   const ctx = {
     run: { id: 1, iteration: 1 },
-    worktreePath: "/nowhere",
+    worktreePath: over.worktreePath ?? "/nowhere",
     stop: stop.signal,
     stepTimeoutMs: over.stepTimeoutMs ?? 5000,
     records: {
@@ -96,5 +100,42 @@ describe("the Agent Step executor", () => {
     const running = runAgentStep(ctx, seatOf(runner), step);
     stop.abort();
     expect(await running).toBeNull();
+  });
+
+  describe("with the Project's Role Guides", () => {
+    function guided(files: Record<string, string>) {
+      const dir = mkdtempSync(join(tmpdir(), "guided-"));
+      mkdirSync(join(dir, "forgequor"), { recursive: true });
+      mkdirSync(join(dir, "agents"), { recursive: true });
+      for (const [path, content] of Object.entries(files)) writeFileSync(join(dir, path), content);
+      return { dir, done: () => rmSync(dir, { recursive: true, force: true }) };
+    }
+
+    it("hands the Agent its guides after its own instructions", async () => {
+      const { dir, done } = guided({ [ROLE_GUIDES_FILE]: "developer: agents/builder.md\n", "agents/builder.md": "Scene first." });
+      try {
+        const { ctx } = fakeContext({ worktreePath: dir });
+        const runner = createFakeRunner(() => ({ status: "succeeded", summary: "ok" }));
+        await runAgentStep(ctx, seatOf(runner), step);
+        expect(runner.steps[0]!.instructions.startsWith("i\n\n")).toBe(true);
+        expect(runner.steps[0]!.instructions).toContain("--- agents/builder.md ---\nScene first.");
+      } finally {
+        done();
+      }
+    });
+
+    it("opens an Escalation naming the problem, and never starts the Agent, when the guides cannot be read", async () => {
+      const { dir, done } = guided({ [ROLE_GUIDES_FILE]: "developer: agents/missing.md\n" });
+      try {
+        const { ctx, seen } = fakeContext({ worktreePath: dir });
+        const runner = createFakeRunner(() => ({ status: "succeeded", summary: "ok" }));
+        expect(await runAgentStep(ctx, seatOf(runner), step)).toBeNull();
+        expect(runner.steps).toHaveLength(0);
+        expect(seen.started).toHaveLength(0);
+        expect(seen.gates).toEqual([["escalation", "The Developer's Role Guides cannot be read.", `${ROLE_GUIDES_FILE} names agents/missing.md for the developer, but it is not a file on this branch.`]]);
+      } finally {
+        done();
+      }
+    });
   });
 });
