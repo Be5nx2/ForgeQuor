@@ -1,5 +1,5 @@
 import type pg from "pg";
-import type { StepResult, UsedSettings } from "../runner/runner.js";
+import type { RunnerEvent, StepResult, UsedSettings } from "../runner/runner.js";
 import type { CheckOutcome } from "./checks.js";
 import type { GateDecision, Review, ReviewMode, ReviewVerdict } from "./types.js";
 import { createConversationRecords, type ConversationRecords } from "./conversation-records.js";
@@ -90,6 +90,24 @@ export function toReview(r: Record<string, any>): Review {
     body: r.body,
     final: r.final,
     createdAt: r.created_at,
+  };
+}
+
+/**
+ * Records, as a Step attempt's events come, the model and effort its Runner says it uses, telling `changed` after each.
+ * `settled()` waits for those writes: the attempt is finished only after it, so no late write lands on a closed attempt.
+ * Neither ever rejects.
+ */
+export function usedRecorder(records: Pick<RunRecords, "recordUsed">, attemptId: number, changed: () => void) {
+  const pending: Promise<void>[] = [];
+  return {
+    hear(event: RunnerEvent): void {
+      if (!event.used) return;
+      pending.push(records.recordUsed(attemptId, event.used).then(() => {
+        try { changed(); } catch { /* a buggy listener must not leave the attempt running */ }
+      }));
+    },
+    settled: async (): Promise<void> => void (await Promise.all(pending)),
   };
 }
 

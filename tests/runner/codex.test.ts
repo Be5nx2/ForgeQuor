@@ -380,6 +380,15 @@ describe("Codex Runner: what the Step really used (pol-10)", () => {
     expect(told).toEqual([{ kind: "other", summary: "model gpt-6-astra · high effort", raw: "", used: { model: "gpt-6-astra", effort: "high" } }]);
   });
 
+  it("tells the last turn context that names a model", async () => {
+    const later = turnContext.replace(/gpt-6-astra/g, "gpt-6.1-sol").replace(/"high"/g, '"low"');
+    const noModel = line({ type: "turn_context", payload: { turn_id: "t3", cwd: "/w" } });
+
+    const { events } = await runWithSession([sessionMeta, turnContext, later, noModel]);
+
+    expect(events.filter((e) => e.used).map((e) => e.used)).toEqual([{ model: "gpt-6.1-sol", effort: "low" }]);
+  });
+
   it("tells nothing when the session file is missing or names no model", async () => {
     const missing = await runWithSession(null);
     const bare = await runWithSession([sessionMeta]);

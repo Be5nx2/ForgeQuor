@@ -11,7 +11,6 @@ import { createTestDatabase } from "../harness/database.js";
 import { createFakeCodeHost } from "../harness/fake-codehost.js";
 import { createFakeRunner } from "../harness/fake-runner.js";
 import { createRepoWithBareRemote, type TempRemote, type TempRepo } from "../harness/git.js";
-import { until } from "../harness/wait.js";
 
 /** The seats of a Run (overrides, freezing, what each Step used), through the Forge core: real git and PostgreSQL, scripted Runners, a fake code host. */
 
@@ -223,16 +222,21 @@ describe("What a Step really used (pol-10)", () => {
   it("records the model the Runner reports while the Step still runs, when the seat left it to the default", async () => {
     const f = forgeWith();
     const p = await project(f);
+    // The attempt as read at the first update that shows a model.
+    const heard = new Promise<RunDetail["attempts"][number]>((resolve) => {
+      const off = f.subscribe(async (u) => {
+        if (u.type !== "changed") return;
+        const attempt = (await f.getRun(u.runId)).attempts[0];
+        if (!attempt?.model) return;
+        off();
+        resolve(attempt);
+      });
+    });
     let whileRunning: RunDetail["attempts"][number] | undefined;
     claude.use(async (step, emit) => {
       if (isReviewer(step)) return answer(step);
       emit({ kind: "other", summary: "system init", raw: "{}", used: { model: "claude-sonnet-4-6" } });
-      const [run] = await f.listRuns({ projectId: p.id });
-      whileRunning = await until(async () => {
-        const attempt = (await f.getRun(run!.id)).attempts[0]!;
-        expect(attempt.model).toBe("claude-sonnet-4-6");
-        return attempt;
-      });
+      whileRunning = await heard;
       return answer(step);
     });
 

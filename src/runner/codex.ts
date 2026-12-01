@@ -105,25 +105,25 @@ function sessionQuota(env: NodeJS.ProcessEnv, threadId: string | null, readAt: D
 }
 
 /**
- * The model and effort the thread runs with, from the first `turn_context` of its session file: Codex's stdout names
- * neither. Null when the file is missing, not written yet, or names no model.
+ * The model and effort the thread runs with, from the last `turn_context` of its session file that names a model: Codex's
+ * stdout names neither. Null when the file is missing, not written yet, or names no model.
  */
 function sessionSettings(env: NodeJS.ProcessEnv, threadId: string | null): UsedSettings | null {
   if (!threadId) return null;
   try {
     const file = sessionFile(env, threadId);
     if (!file) return null;
+    let settings: UsedSettings | null = null;
     for (const text of readFileSync(file, "utf8").split("\n")) {
       if (!text.includes("turn_context")) continue;
       try {
         const msg = JSON.parse(text);
-        if (msg?.type !== "turn_context") continue;
-        const { model, effort } = msg.payload ?? {};
-        if (typeof model !== "string" || !model) return null;
-        return typeof effort === "string" && effort ? { model, effort } : { model };
+        const { model, effort } = msg?.type === "turn_context" ? (msg.payload ?? {}) : {};
+        if (typeof model !== "string" || !model) continue;
+        settings = typeof effort === "string" && effort ? { model, effort } : { model };
       } catch { /* a half-written or foreign line */ }
     }
-    return null;
+    return settings;
   } catch {
     return null;
   }
@@ -183,12 +183,12 @@ export function createCodexRunner(options: CodexRunnerOptions = {}): Runner {
     const emit = (e: RunnerEvent) => {
       try { onEvent(e); } catch { /* a buggy listener must not break the Step */ }
     };
-    let told = false;
-    const tellUsed = () => {
-      if (told) return;
+    let reportedUsed = false;
+    const reportUsed = () => {
+      if (reportedUsed) return;
       const used = sessionSettings(env, threadId);
       if (!used) return;
-      told = true;
+      reportedUsed = true;
       emit({ kind: "other", summary: [`model ${used.model}`, used.effort && `${used.effort} effort`].filter(Boolean).join(" · "), raw: "", used });
     };
     const outcome = await runCli({ command: "codex", args, cwd: step.cwd, env, stdin: step.prompt, signal: step.signal }, (text) => {
@@ -198,14 +198,14 @@ export function createCodexRunner(options: CodexRunnerOptions = {}): Runner {
       emit(toEvent(msg, text));
       if (msg?.type === "thread.started") onThread((threadId = msg.thread_id ?? threadId)!);
       // The session file has its turn context by the time the turn starts; if not, it is read again at the end.
-      if (msg?.type === "turn.started") tellUsed();
+      if (msg?.type === "turn.started") reportUsed();
       if (msg?.type === "turn.completed") completed = true;
       if (msg?.type === "turn.failed") failure = msg.error?.message ?? "the turn failed";
       else if (msg?.type === "error") lastError = msg.message ?? "Codex reported an error";
       if (msg?.type === "item.completed" && msg.item?.type === "agent_message") lastMessage = String(msg.item.text ?? "");
     });
     if (!outcome.ran) return { status: "failed", error: outcome.error };
-    tellUsed();
+    reportUsed();
 
     if (failure !== null) {
       return QUOTA_TEXT.test(failure) ? { status: "quota_exhausted", resetsAt: retryTime(failure) } : { status: "failed", error: failure };
