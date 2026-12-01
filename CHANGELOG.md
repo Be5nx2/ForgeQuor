@@ -22,6 +22,7 @@ All notable changes to Forgequor. Format: [Keep a Changelog](https://keepachange
 - Thinking events collapse into one "thinking… ×N" line in Live events (time and count update in place); they no longer count against the 100-line cap and no longer push real events out (pol-06).
 
 ### Added
+- A `godot` Skill Pack a game Project can pick: GDScript best practices, game architecture patterns and UI workflows for Godot 4.7, copied into every Run's worktree for Claude Code and Codex.
 - Autopilot has carried six Forgequor roadmap items to a merged pull request; what the Orchestrator got right and wrong is noted in the roadmap (ap-08).
 - A `combine` Workflow (cmb-01): pick existing branches in order in New Run and get one new branch with one squashed commit per branch, titled from each branch's open pull request; conflicts go to the Combiner, the Checks, a Review and the final Gate follow as usual.
 - Quick Checks and Wide Paths per Project (chk-02): a Run whose change touches no Wide Path runs only the Quick Checks (for example the tests its change can break, with the Run's base in `FORGEQUOR_BASE_REF`), the Checks otherwise.
