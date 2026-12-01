@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -90,6 +90,14 @@ describe("Role Guides", () => {
       const guides = roleGuidesFor(worktree({ [ROLE_GUIDES_FILE]: `developer: ${path}\n` }), "architect");
       expect(guides, path).toEqual({ ok: false, error: `${ROLE_GUIDES_FILE}: ${path} is outside the repository.` });
     }
+  });
+
+  it("refuse a guide that links out of the repository", () => {
+    const secret = worktree({ "secret.md": "do not read" });
+    const dir = worktree({ [ROLE_GUIDES_FILE]: "developer: agents/builder.md\n" });
+    mkdirSync(join(dir, "agents"), { recursive: true });
+    symlinkSync(join(secret, "secret.md"), join(dir, "agents/builder.md"));
+    expect(roleGuidesFor(dir, "developer")).toEqual({ ok: false, error: `${ROLE_GUIDES_FILE}: agents/builder.md is outside the repository.` });
   });
 
   it("refuse a guide missing on the Run's branch, for the Agent that needs it", () => {

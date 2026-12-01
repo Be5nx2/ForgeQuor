@@ -267,7 +267,7 @@ consolidator: [agents/godot-reviewer.md, docs/dev/make_complet_review.md]
 - Keys are Agent names: `griller`, `spec-writer`, `architect`, `artist`, `developer`, `bugfixer`, `reviewer-a`, `reviewer-b`, `consolidator`, `combiner`. A value is one path or a list, relative to the repository root.
 - The file and the guides are read from the **Run's worktree**, so a Run follows the guides of the branch it works on.
 - Where a guide disagrees with Forgequor's own instructions for the role (read-only Reviewers, which tests the Developer runs, where the Run Notes go), Forgequor's win.
-- A roles file that does not parse, names an unknown Agent, a path outside the repository or a file missing on the branch stops the Step at an Escalation saying why, before the Agent starts. Fix the file and Retry.
+- A roles file that does not parse, names an unknown Agent, a path outside the repository (a link pointing out of it included) or a file missing on the branch stops the Step at an Escalation saying why, before the Agent starts. Fix the file and Retry.
 
 ### 3.4 Roadmap and changelog
 

@@ -1,5 +1,5 @@
-import { readFileSync, statSync } from "node:fs";
-import { isAbsolute, join, normalize } from "node:path";
+import { readFileSync, realpathSync, statSync } from "node:fs";
+import { isAbsolute, join, normalize, sep } from "node:path";
 import { parse } from "yaml";
 
 /** Where a Project names its Role Guides: which of its own files each Agent follows. */
@@ -56,11 +56,14 @@ export function roleGuidesFor(worktreePath: string, agent: string): RoleGuides {
   if (!paths) return { ok: true, text: "" };
   const parts: string[] = [];
   for (const path of paths) {
-    const file = join(worktreePath, path);
     let content: string;
     try {
-      if (!statSync(file).isFile()) throw new Error("not a file");
-      content = readFileSync(file, "utf8");
+      // A link may point anywhere: the file it leads to must still be inside the worktree.
+      const root = realpathSync(worktreePath);
+      const real = realpathSync(join(root, path));
+      if (!real.startsWith(root + sep)) return fail(`${ROLE_GUIDES_FILE}: ${path} is outside the repository.`);
+      if (!statSync(real).isFile()) throw new Error("not a file");
+      content = readFileSync(real, "utf8");
     } catch {
       return fail(`${ROLE_GUIDES_FILE} names ${path} for the ${agent}, but it is not a file on this branch.`);
     }
