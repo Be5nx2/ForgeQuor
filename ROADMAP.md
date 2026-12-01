@@ -43,10 +43,13 @@ A Run launched on Autopilot has an Orchestrator (a Seat, Claude Opus by default,
   - Blocked by: `ap-05`, `ap-06`
   - Acceptance: an opt-in BA scenario (`tests/acceptance/autopilot.ba.ts`, `BA_AUTOPILOT=1`) launches a `bugfix` Run on Autopilot against the sandbox repository with the real Opus Orchestrator and reaches Approved with no human decision, with its Delegated Decisions readable in the Run detail; the BA README lists it; the README documents Autopilot (flag, Directives, kept-human Gates, caps, Take over, Base branch, what stays human).
   - Not done here: the dogfooding Run, split off as `ap-08` (the human launches it).
-- [ ] `ap-08` **Autopilot on Forgequor itself**: a small Forgequor roadmap item is run on Autopilot and its pull request merged by the human.
+- [x] `ap-08` **Autopilot on Forgequor itself**: a small Forgequor roadmap item is run on Autopilot and its pull request merged by the human.
   - Spec: `docs/specs/autopilot.md`
   - Blocked by: `ap-07`
   - Acceptance: a small Forgequor roadmap item is run on Autopilot, its pull request merged by the human, with a short note of what the Orchestrator got wrong or asked for.
+  - Done as: six Runs on Autopilot reached a merged pull request (Runs #9, #11, #12, #13, #16, #18, 2026-11-28 to 2026-11-30: PRs #78, #82, #83, #85, #84, #87); four more were abandoned by the human (#14, #15, #17, #19).
+  - What the Orchestrator got right: it approved #11, #12, #16 and #18 at the first final Gate, checking the diff against the Directives rather than the Review Brief alone; on #13 it led the grilling by itself (it overruled one of the Griller's questions and settled a design choice), approved the spec, and turned an Escalation into a retry naming two CLAUDE.md slips (ap-10 left unticked, a 96-character commit subject).
+  - What it got wrong or asked for: on #9 it approved a test that reached github.com, which became Dogfood Note #6 and `ap-09`; on #13 it approved the Griller's drafts "on intent" without having seen them, where handing back would have been right; on #14 it retried twice the same Escalation (the Griller editing ROADMAP.md outside its scope) before handing back with no recommendation, and the human abandoned the Run; `ap-11` then shipped through #18.
 - [x] `ap-09` **Tests that leave their sandbox are caught before the final Gate**: a test reaching the network, the real clock or the disk outside a temporary folder is flagged by the Reviewers and blocks the Orchestrator's approval.
   - Spec: `docs/specs/autopilot.md`; Dogfood Note #6
   - Blocked by: none
