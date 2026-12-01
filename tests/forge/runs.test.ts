@@ -317,6 +317,18 @@ describe("the Developer's work", () => {
     expect(instructions).toMatch(/do not run the whole test suite/i);
     expect(instructions).toMatch(/timed out/i);
   });
+
+  it("tells the Developer to review its own change before the Review Brief", async () => {
+    const { project } = await projectWithRemote();
+
+    await runToEnd(project);
+
+    const instructions = runner.steps[0]!.instructions;
+    expect(instructions).toMatch(/before you write the Review Brief, review your own change/i);
+    expect(instructions).toMatch(/requirement by requirement/i);
+    expect(instructions).toMatch(/every doc the repository asks you to keep/i);
+    expect(instructions).toMatch(/Role Guides/);
+  });
 });
 
 describe("when the Developer cannot finish", () => {
