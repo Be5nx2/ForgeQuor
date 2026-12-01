@@ -162,13 +162,18 @@ describe("selection", () => {
 describe("the effort in the Run detail", () => {
   const withEffort = (name: string, effort: string | null, stepId = "dev") => ({ ...attempt(stepId, name, "claude"), model: "opus", effort });
 
-  it("follows the model on the rail, and adds nothing for the Runner default", () => {
+  it("follows the model on the rail, and says \"default effort\" when the seat left it to the Runner", () => {
     const high = railOf(run({ attempts: [withEffort("developer", "high")] }));
     const none = railOf(run({ attempts: [withEffort("developer", null)] }));
 
     expect(runnerLabel(high[0]!)).toBe("claude · opus · high");
-    expect(runnerLabel(none[0]!)).toBe("claude · opus");
+    expect(runnerLabel(none[0]!)).toBe("claude · opus · default effort");
     expect(runnerLabel({ runner: "codex", model: null, effort: "low" })).toBe("codex · low");
+  });
+
+  it("shows the Runner alone with its default effort when no model is known, and nothing for a Step no Runner worked", () => {
+    expect(runnerLabel({ runner: "claude", model: null, effort: null })).toBe("claude · default effort");
+    expect(runnerLabel({ runner: null, model: null, effort: null })).toBe("");
   });
 
   it("shows on each Reviewer's sub-Step too", () => {

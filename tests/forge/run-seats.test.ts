@@ -217,3 +217,59 @@ describe("Seats per Run", () => {
     });
   });
 });
+
+describe("What a Step really used (pol-10)", () => {
+  it("records the model the Runner reports while the Step still runs, when the seat left it to the default", async () => {
+    const f = forgeWith();
+    const p = await project(f);
+    // The attempt as read at the first update that shows a model.
+    const heard = new Promise<RunDetail["attempts"][number]>((resolve) => {
+      const off = f.subscribe(async (u) => {
+        if (u.type !== "changed") return;
+        const attempt = (await f.getRun(u.runId)).attempts[0];
+        if (!attempt?.model) return;
+        off();
+        resolve(attempt);
+      });
+    });
+    let whileRunning: RunDetail["attempts"][number] | undefined;
+    claude.use(async (step, emit) => {
+      if (isReviewer(step)) return answer(step);
+      emit({ kind: "other", summary: "system init", raw: "{}", used: { model: "claude-sonnet-4-6" } });
+      whileRunning = await heard;
+      return answer(step);
+    });
+
+    const run = await bugfix(f, p);
+
+    expect(whileRunning).toMatchObject({ status: "running", model: "claude-sonnet-4-6" });
+    expect(run.attempts[0]).toMatchObject({ runner: "claude", model: "claude-sonnet-4-6", effort: null, status: "succeeded" });
+  });
+
+  it("takes the model and effort the Runner says over the seat's names for them, and keeps the seat's when it says nothing", async () => {
+    // Two identical launches on purpose: no duplicate-click window.
+    const f = forgeWith({ duplicateLaunchMs: 0 });
+    const p = await project(f);
+    await f.changeSeat("developer", { model: "opus", effort: "high" });
+    claude.use((step, emit) => {
+      if (!isReviewer(step)) emit({ kind: "other", summary: "system init", raw: "{}", used: { model: "claude-opus-5-5" } });
+      return answer(step);
+    });
+    const reported = await bugfix(f, p);
+    claude.use(answer);
+
+    const silent = await bugfix(f, p);
+
+    expect(reported.attempts[0]).toMatchObject({ model: "claude-opus-5-5", effort: "high" });
+    expect(silent.attempts[0]).toMatchObject({ model: "opus", effort: "high" });
+  });
+
+  it("keeps the model unknown when neither the seat nor the Runner names one", async () => {
+    const f = forgeWith();
+    const p = await project(f);
+
+    const run = await bugfix(f, p);
+
+    expect(run.attempts[0]).toMatchObject({ runner: "claude", model: null, effort: null });
+  });
+});

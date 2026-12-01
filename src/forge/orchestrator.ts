@@ -8,7 +8,7 @@ import { GateError } from "./errors.js";
 import { SANDBOXED_TESTS_RULE } from "./review.js";
 import { readReviewBrief, snapshotWorktree, changesBetween, changedFilesInRun } from "./workspace.js";
 import { sweepForbiddenChanges } from "./deliverables.js";
-import { createRunRecords } from "./run-records.js";
+import { createRunRecords, usedRecorder } from "./run-records.js";
 import { createConversationRecords } from "./conversation-records.js";
 import { GRILLING_TRANSCRIPT } from "./feature.js";
 import type { AgentSeat } from "./workflow.js";
@@ -332,11 +332,13 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     let timedOut = false;
     deps.changed(Number(row.run_id));
     let result: StepResult;
+    const used = usedRecorder(records, attemptId, () => deps.changed(Number(row.run_id)));
     try {
       result = await seat.runner.run(
         { instructions: INSTRUCTIONS, prompt, cwd: row.worktree_path, model: seat.model, effort: seat.effort, readonly: true, session, signal: abort.signal, ...(images.length ? { images } : {}) },
         (e) => {
           if (e.raw) log.push(e.raw);
+          used.hear(e);
           const kind = thinkingKind(e.raw) ?? e.kind;
           deps.emit({ type: "progress", runId: Number(row.run_id), attemptId, kind, summary: e.summary });
         },
@@ -346,6 +348,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       signal.removeEventListener("abort", stop);
     }
     if (timedOut && result.status === "failed") result = { status: "failed", error: `The Orchestrator timed out after ${describeDuration(deps.stepTimeoutMs)} and was killed.` };
+    await used.settled();
     await records.finishAttempt(attemptId, result, log.join("\n"));
     deps.changed(Number(row.run_id));
     return result;

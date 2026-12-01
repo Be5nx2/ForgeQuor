@@ -278,3 +278,21 @@ describe("Claude Runner", () => {
     });
   });
 });
+
+describe("Claude Runner: what the Step really used (pol-10)", () => {
+  // Trimmed from a real `system init` line of Claude Code (2.x): it names the model, never the effort.
+  const recordedInit = line({ type: "system", subtype: "init", cwd: "/w", session_id: "s1", tools: ["Bash"], model: "claude-sonnet-4-6", permissionMode: "bypassPermissions", claude_code_version: "2.1.0" });
+
+  it("tells the model its init line names, on that line's event", async () => {
+    const { events } = await runStep({ stdout: [recordedInit, assistantText("Working"), resultOk] });
+
+    expect(events[0]).toMatchObject({ summary: "system init", raw: recordedInit, used: { model: "claude-sonnet-4-6" } });
+    expect(events.slice(1).every((e) => e.used === undefined)).toBe(true);
+  });
+
+  it("tells nothing when the init line names no model", async () => {
+    const { events } = await runStep({ stdout: [init, resultOk] });
+
+    expect(events.every((e) => e.used === undefined)).toBe(true);
+  });
+});

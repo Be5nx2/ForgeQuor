@@ -1,5 +1,6 @@
 import { describeDuration } from "../duration.js";
 import type { SessionRequest, StepResult } from "../runner/runner.js";
+import { usedRecorder } from "./run-records.js";
 import type { AgentSeat, WorkflowContext } from "./workflow.js";
 
 export interface AgentStep {
@@ -63,11 +64,13 @@ export async function runAgentStep(ctx: WorkflowContext, seat: AgentSeat, step: 
     abort.abort();
   }, stepTimeoutMs);
   let result: StepResult;
+  const used = usedRecorder(records, attemptId, () => ctx.changed());
   try {
     result = await seat.runner.run(
       { instructions: step.instructions, prompt: step.prompt, images: step.images, readonly: step.readonly, session: step.session, cwd: worktreePath, model: seat.model, effort: seat.effort, signal: abort.signal },
       (e) => {
         if (e.raw) log.push(e.raw);
+        used.hear(e);
         const kind = thinkingKind(e.raw) ?? e.kind;
         ctx.emit({ type: "progress", runId: run.id, attemptId, kind, summary: e.summary });
       },
@@ -76,6 +79,7 @@ export async function runAgentStep(ctx: WorkflowContext, seat: AgentSeat, step: 
     clearTimeout(timer);
     stop.removeEventListener("abort", stopStep);
   }
+  await used.settled();
   await records.finishAttempt(attemptId, result, log.join("\n"));
   ctx.changed();
 
