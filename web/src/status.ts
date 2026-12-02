@@ -46,10 +46,11 @@ const ATTEMPT: Record<StepAttempt["status"], Status> = {
   refused: bad("Refused"),
 };
 
+// An Asset "waits" once the Artist drew it; it waits for the human only when the Asset Gate is open.
 const ASSET: Record<AssetStatus, Status> = {
-  pending: idle("Pending"),
+  pending: idle("Waiting for the Artist"),
   generating: running("Drawing"),
-  waiting: waiting(),
+  waiting: { kind: "idle", glyph: "✓", label: "Drawn" },
   approved: ok("Approved"),
   rejected: bad("Rejected"),
 };
@@ -73,7 +74,8 @@ const DECISION: Record<GateDecision, Status> = {
 export const runStatus = (state: RunState): Status => RUN[state]!;
 export const stepStatus = (status: StepStatus): Status => STEP[status]!;
 export const attemptStatus = (status: StepAttempt["status"]): Status => ATTEMPT[status]!;
-export const assetStatus = (status: AssetStatus): Status => ASSET[status]!;
+export const assetStatus = (status: AssetStatus, gateOpen: boolean): Status =>
+  status === "waiting" && gateOpen ? waiting() : ASSET[status]!;
 export const verdictStatus = (verdict: ReviewVerdict): Status => VERDICT[verdict]!;
 /** An open Gate waits for the human; a decided one shows what was decided. */
 export const gateStatus = (decision: GateDecision | null): Status => (decision ? DECISION[decision]! : waiting());

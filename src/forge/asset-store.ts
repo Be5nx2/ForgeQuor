@@ -278,7 +278,17 @@ export function createAssetStore(pool: pg.Pool): AssetStore {
              WHERE v.id = $3 AND a.id = $1 AND a.run_id = $2`,
             [assetId, runId, versionId],
           );
-      const file = rows[0]?.path && rows[0].worktree_path && servableAssetFile(rows[0].worktree_path, rows[0].path);
+      let file = rows[0]?.path && rows[0].worktree_path && servableAssetFile(rows[0].worktree_path, rows[0].path);
+      if (!file && which === undefined) {
+        // A later Step may move the art where the game loads it; the copy kept in the Run Notes still shows it.
+        const latest = await pool.query(
+          `SELECT v.image_path AS path, r.worktree_path FROM asset_versions v JOIN assets a ON a.id = v.asset_id JOIN runs r ON r.id = a.run_id
+           WHERE a.id = $1 AND a.run_id = $2 AND ${PASSING} AND v.image_path IS NOT NULL ORDER BY v.id DESC LIMIT 1`,
+          [assetId, runId],
+        );
+        const v = latest.rows[0];
+        file = v && servableAssetFile(v.worktree_path, v.path);
+      }
       if (!file) throw new AssetNotFoundError(`No such Asset ${assetId} in Run ${runId}, or it has no image yet.`);
       return file;
     },

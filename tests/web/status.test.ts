@@ -44,13 +44,18 @@ describe("attemptStatus", () => {
 
 describe("assetStatus", () => {
   it.each([
-    ["pending", "idle", "Pending"],
+    ["pending", "idle", "Waiting for the Artist"],
     ["generating", "running", "Drawing"],
-    ["waiting", "waiting", "Waiting for you"],
+    ["waiting", "idle", "Drawn"],
     ["approved", "ok", "Approved"],
     ["rejected", "bad", "Rejected"],
-  ] as const)("shows a %s Asset as %s %s", (status, kind, label) => {
-    expect(assetStatus(status)).toMatchObject({ kind, label });
+  ] as const)("shows a %s Asset as %s %s while the Asset Gate is closed", (status, kind, label) => {
+    expect(assetStatus(status, false)).toMatchObject({ kind, label });
+  });
+
+  it("waits for the human only once the Asset Gate is open", () => {
+    expect(assetStatus("waiting", true)).toMatchObject({ kind: "waiting", label: "Waiting for you" });
+    expect(assetStatus("approved", true)).toMatchObject({ kind: "ok", label: "Approved" });
   });
 });
 
