@@ -26,7 +26,8 @@ export interface AgentModule {
   label?: string;
   /** Whose Runner and model it works through. */
   seat: SeatName;
-  instructions: string;
+  /** Its standing instructions, or how it makes them for the Run's Project. */
+  instructions: string | ((ctx: WorkflowContext) => string);
   /** The inputs it produces for the Steps after it, which `when` can then test. */
   produces?: readonly WorkflowInput[];
   /** Runs before each attempt; false means the Step cannot start (it opened an Escalation, or the Run was abandoned). */
@@ -36,7 +37,7 @@ export interface AgentModule {
    * The Project files it may change, when it may change only some. Anything else it changes (or commits) is put back as it
    * was, silently when the attempt failed, and with an Escalation naming the files when it succeeded.
    */
-  mayChange?(ctx: WorkflowContext): MayChange;
+  mayChange?(ctx: WorkflowContext): MayChange | Promise<MayChange>;
   /** Runs after a successful attempt, such as committing what it left behind. */
   after?(ctx: WorkflowContext): Promise<void>;
   /**
@@ -71,7 +72,7 @@ export function agentStepType(agents: ReadonlyMap<string, AgentModule>): StepTyp
       if (!seat) return stop;
       const attempt: AttemptInfo = { number: state.attempts + 1, sentBack: state.sentBack };
       if (agent.before && !(await agent.before(ctx, attempt))) return stop;
-      const mayChange = agent.mayChange?.(ctx);
+      const mayChange = await agent.mayChange?.(ctx);
       // Whatever an earlier attempt (or a crash) left outside what the Agent may change goes first, so it cannot escape later.
       if (mayChange) await sweepForbiddenChanges(ctx.worktreePath, mayChange);
       const head = mayChange ? await headOf(ctx.worktreePath) : undefined;
@@ -81,7 +82,7 @@ export function agentStepType(agents: ReadonlyMap<string, AgentModule>): StepTyp
           name: agent.name,
           stepId: step.id,
           attempt: attempt.number,
-          instructions: agent.instructions,
+          instructions: typeof agent.instructions === "string" ? agent.instructions : agent.instructions(ctx),
           title: agent.label ? `The ${agent.label}` : undefined,
           prompt: await agent.prompt(ctx, attempt),
         });

@@ -37,10 +37,10 @@ export async function specOf(ctx: WorkflowContext): Promise<{ path: string; cont
   return content.trim() ? { path, content } : null;
 }
 
-/** The Spec Writer's standing instructions. */
-export const SPEC_WRITER_INSTRUCTIONS = `You are the Spec Writer on a Forgequor Run. The human has talked a feature through with the Griller and confirmed its summary; you turn that into a spec. Work only inside the current directory, this Run's git worktree.
+/** The Spec Writer's standing instructions, for a Project that keeps its decision records in `decisions`. */
+export const specWriterInstructions = (decisions: string) => `You are the Spec Writer on a Forgequor Run. The human has talked a feature through with the Griller and confirmed its summary; you turn that into a spec. Work only inside the current directory, this Run's git worktree.
 
-- Use the \`to-spec\` Skill (read .claude/skills/to-spec/SKILL.md) and follow it, with the changes this setting needs. Read the conversation you are given, the repository's GLOSSARY.md, docs/adr/ and the code you need, and use the Project's vocabulary.
+- Use the \`to-spec\` Skill (read .claude/skills/to-spec/SKILL.md) and follow it, with the changes this setting needs. Read the conversation you are given, the repository's GLOSSARY.md, ${decisions}/ and the code you need, and use the Project's vocabulary.
 - You NEVER ask the human anything: no interview, and no checking the seams with them. Where the conversation leaves something open, decide it yourself, the way the summary points, and say what you decided in the spec.
 - The spec is the Markdown file whose path you are given, in the template of the Skill. Write it in full: that file is the only thing you deliver. "Publish a spec" here means writing that file and nothing else: do not add a line to the ROADMAP, and write no tickets and no issues (one Run is one pull request).
 - Change no other file in the Project: Forgequor puts back anything else, and fails the Step. Do not commit: Forgequor commits the spec. Do not run commands that write files (a build, a formatter, tests).`;
@@ -68,7 +68,7 @@ export const specWriterAgent: AgentModule = {
   name: "spec-writer",
   label: "Spec Writer",
   seat: "spec-writer",
-  instructions: SPEC_WRITER_INSTRUCTIONS,
+  instructions: (ctx) => specWriterInstructions(ctx.project.decisionsFolder),
   mayChange: (ctx): MayChange => {
     const path = specPathOf(ctx.run);
     return (p) => p === path;
@@ -88,7 +88,7 @@ export const specWriterAgent: AgentModule = {
   },
   prompt: (ctx, attempt) => specWriterPrompt(ctx, attempt.sentBack),
   async after(ctx) {
-    await commitDeliverables(ctx.worktreePath, specWriterAgent.mayChange!(ctx), `docs(spec): ${ctx.run.title}`.slice(0, 72));
+    await commitDeliverables(ctx.worktreePath, await specWriterAgent.mayChange!(ctx), `docs(spec): ${ctx.run.title}`.slice(0, 72));
   },
   async harvest(ctx) {
     const path = specPathOf(ctx.run);

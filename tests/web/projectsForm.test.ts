@@ -11,6 +11,7 @@ const project = {
   maxConcurrentRuns: 2,
   artDirectionPath: "docs/ART.md",
   artFolder: "assets/art",
+  decisionsFolder: "docs/adr",
   skillPacks: ["godot"],
 };
 
@@ -28,13 +29,14 @@ describe("changedSections", () => {
   it("names each edited section, in save order", () => {
     const d = draftOf(project);
     d.skillPacks = [];
+    d.decisionsFolder = "docs/decisions";
     d.artFolder = "art";
     d.maxConcurrentRuns = 3;
     d.setup = ["npm ci", "npm run gen"];
     d.widePaths = ["db", "package.json"];
     d.checks = [];
     d.defaultBranch = "develop";
-    expect(changedSections(project, d)).toEqual(["mainBranch", "checks", "quickChecks", "setup", "concurrency", "art", "skillPacks"]);
+    expect(changedSections(project, d)).toEqual(["mainBranch", "checks", "quickChecks", "setup", "concurrency", "art", "decisions", "skillPacks"]);
   });
 
   it("saves the Quick Checks and the Wide Paths together, when either changes, ignoring blank rows", () => {

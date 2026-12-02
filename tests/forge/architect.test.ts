@@ -228,6 +228,135 @@ describe("the Architect", () => {
     expect(git(run.worktreePath!, "log", "--format=%s", "origin/main..HEAD")).not.toContain("docs(adr)");
   });
 
+  describe("in the Project's decisions folder", () => {
+    /** A Project that keeps its decisions in docs/decisions/, with an accepted decision and an index on its default branch. */
+    async function projectWithDecisions(): Promise<Project> {
+      const p = await project();
+      remote.advance("docs/decisions/0029-danger-is-declared.md", "# Danger is declared per entity\n\nStatus: accepted\n");
+      remote.advance("docs/decisions/README.md", "# Decisions\n\n- 0029 Danger is declared per entity\n");
+      return forge.setDecisionsFolder(p.id, "docs/decisions");
+    }
+    it("is docs/adr by default, can be changed, and must stay inside the repository", async () => {
+      const p = await project();
+      expect(p.decisionsFolder).toBe("docs/adr");
+
+      const saved = await forge.setDecisionsFolder(p.id, " docs/decisions/ ");
+
+      expect(saved.decisionsFolder).toBe("docs/decisions");
+      expect((await forge.listProjects()).find((x) => x.id === p.id)!.decisionsFolder).toBe("docs/decisions");
+      for (const bad of ["", "   ", "/etc", "../outside", "a/../../b"]) {
+        await expect(forge.setDecisionsFolder(p.id, bad)).rejects.toThrow(InvalidInputError);
+      }
+      await expect(forge.setDecisionsFolder(999999, "docs/adr")).rejects.toThrow(/No Project/);
+    });
+
+    const NEW = "docs/decisions/0042-fire-bar-danger.md";
+    const OLD = "docs/decisions/0029-danger-is-declared.md";
+
+    it("names that folder in the Architect's instructions, with the rule never to amend a decision", async () => {
+      const p = await projectWithDecisions();
+
+      await toArchitect(p);
+
+      const instructions = architects()[0]!.instructions;
+      expect(instructions).toContain("docs/decisions/");
+      expect(instructions).not.toContain("docs/adr/");
+      expect(instructions).toMatch(/supersedes/);
+      expect(instructions).toMatch(/status .* changed by the human after the merge/);
+      expect(specWriters()[0]!.instructions).toContain("docs/decisions/");
+      expect(specWriters()[0]!.instructions).not.toContain("docs/adr/");
+    });
+
+    it("commits a record it added there, and the folder's index it updated", async () => {
+      const p = await projectWithDecisions();
+      architecting = (step) => {
+        write(step, PLAN, "# Plan\n");
+        write(step, NEW, "# Fire bar danger\n\nSupersedes 0029.\n");
+        write(step, "docs/decisions/README.md", "# Decisions\n\n- 0029 Danger is declared per entity\n- 0042 Fire bar danger\n");
+      };
+
+      const run = await toArchitect(p);
+
+      expect(run.gates.filter((g) => g.kind === "escalation")).toHaveLength(0);
+      expect(git(run.worktreePath!, "diff", "--name-only", "origin/main", "HEAD", "--", "docs/decisions").split("\n").sort()).toEqual([NEW, "docs/decisions/README.md"]);
+      expect(git(run.worktreePath!, "status", "--porcelain")).toBe("");
+    });
+
+    it("puts back a decision the default branch already has, and escalates naming it", async () => {
+      const p = await projectWithDecisions();
+      architecting = (step) => {
+        write(step, PLAN, "# Plan\n");
+        write(step, NEW, "# Fire bar danger\n");
+        write(step, OLD, "# Danger is declared per entity\n\nStatus: superseded by 0042\n");
+      };
+
+      const run = await toArchitect(p);
+
+      expect(open(run)).toMatchObject({ kind: "escalation", stepId: "architect", reason: "The Architect changed files it may not change, so they were put back as they were.", evidence: OLD });
+      expect(readFileSync(join(run.worktreePath!, OLD), "utf8")).toBe("# Danger is declared per entity\n\nStatus: accepted\n");
+      expect(developers()).toHaveLength(0);
+    });
+
+    it("puts back a decision it renamed", async () => {
+      const p = await projectWithDecisions();
+      architecting = (step) => {
+        write(step, PLAN, "# Plan\n");
+        execFileSync("git", ["mv", OLD, "docs/decisions/0029-renamed.md"], { cwd: step.cwd });
+      };
+
+      const run = await toArchitect(p);
+
+      expect(open(run)).toMatchObject({ kind: "escalation", stepId: "architect" });
+      expect(open(run).evidence!.split("\n")).toContain(OLD);
+      expect(readFileSync(join(run.worktreePath!, OLD), "utf8")).toContain("Status: accepted");
+    });
+
+    it("puts back a decision it deleted", async () => {
+      const p = await projectWithDecisions();
+      architecting = (step) => {
+        write(step, PLAN, "# Plan\n");
+        rmSync(join(step.cwd, OLD));
+      };
+
+      const run = await toArchitect(p);
+
+      expect(open(run)).toMatchObject({ kind: "escalation", stepId: "architect", evidence: OLD });
+      expect(readFileSync(join(run.worktreePath!, OLD), "utf8")).toContain("Status: accepted");
+    });
+
+    it("may rewrite a record this Run added, which is not accepted until the merge", async () => {
+      const p = await projectWithDecisions();
+      await pool.query("UPDATE projects SET setup = $2 WHERE id = $1", [p.id, JSON.stringify(["false"])]);
+      let pass = 0;
+      architecting = (step) => {
+        write(step, PLAN, "# Plan\n");
+        write(step, NEW, `# Fire bar danger, pass ${++pass}\n`);
+      };
+      let run = await toArchitect(p);
+      expect(open(run)).toMatchObject({ kind: "escalation", stepId: "developer" });
+      await pool.query("UPDATE projects SET setup = '[]' WHERE id = $1", [p.id]);
+
+      await forge.decideGate({ gateId: open(run).id, action: "go_back", target: "architect", feedback: "Plan it differently." });
+      await forge.whenIdle();
+      run = await forge.getRun(run.id);
+
+      expect(run.gates.filter((g) => g.kind === "escalation" && g.stepId === "architect")).toHaveLength(0);
+      expect(git(run.worktreePath!, "show", `HEAD:${NEW}`)).toBe("# Fire bar danger, pass 2");
+    });
+
+    it("no longer writes in docs/adr/", async () => {
+      const p = await projectWithDecisions();
+      architecting = (step) => {
+        write(step, PLAN, "# Plan\n");
+        write(step, ADR, "# Double jump is a state\n");
+      };
+
+      const run = await toArchitect(p);
+
+      expect(open(run)).toMatchObject({ kind: "escalation", stepId: "architect", evidence: ADR });
+    });
+  });
+
   it("records an attempt whose files were put back as refused, and numbers the retry after it", async () => {
     const p = await project();
     architecting = (step) => {

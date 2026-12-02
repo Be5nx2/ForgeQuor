@@ -21,7 +21,8 @@ export interface ConversationAgent {
   /** The name a Workflow gives in `agent:`, and the Step's name in the Run's record. */
   name: string;
   seat: SeatName;
-  instructions: string;
+  /** Its standing instructions, made for the Run's Project. */
+  instructions(ctx: WorkflowContext): string;
   /** The Run Note its turn is written to, relative to the worktree. It may be unable to write it, so its final message is read when the note is unusable. */
   notePath: string;
   /** The Run Note that keeps the whole conversation, rewritten at each exchange (read by the Agents that work from it). */
@@ -34,7 +35,7 @@ export interface ConversationAgent {
   /** What it is asked when its last turn could not be used. */
   retry(problem: string): string;
   /** The Project files it may change; what else it changes is undone. */
-  mayChange: MayChange;
+  mayChange(ctx: WorkflowContext): Promise<MayChange>;
   /**
    * The inputs it produces for the Steps after it, which `when` can then test. When the human confirms the summary they
    * are read and validated (see `InputProducer`); an invalid one reopens the conversation with the reasons.
@@ -168,7 +169,7 @@ export function conversationStepType(agents: ReadonlyMap<string, ConversationAge
         const decided = await conversation.answerOf(gateId);
         if (!decided?.decision) return stop;
         if (decided.decision === "confirm") {
-          await commitDeliverables(ctx.worktreePath, agent.mayChange, agent.commitMessage);
+          await commitDeliverables(ctx.worktreePath, await agent.mayChange(ctx), agent.commitMessage);
           await conversation.add(step.id, { author: "human", kind: "confirm", body: "Confirmed.", gateId });
           await write();
           // What the Agent produced is checked now; if it is no good the conversation goes on, with the reasons as the human's next message.
@@ -250,13 +251,14 @@ async function takeTurn(
   const seed = seededPrompt(renderTranscript(agent.title, ctx.run.task, turns));
   const runner = withSessionFallback(seat, seed);
   const notePath = join(ctx.worktreePath, agent.notePath);
+  const mayChange = await agent.mayChange(ctx);
   let prompt = !turns.length || session ? message : seed;
   let resume = session;
   let problem = "";
   for (let tries = 1; tries <= 1 + EXTRA_TURN_TRIES; tries++) {
     rmSync(notePath, { force: true });
     // Whatever an earlier turn (or a crash) left outside what the Agent may change goes first, so it cannot escape later.
-    await sweepForbiddenChanges(ctx.worktreePath, agent.mayChange);
+    await sweepForbiddenChanges(ctx.worktreePath, mayChange);
     const head = await headOf(ctx.worktreePath);
     let result;
     try {
@@ -264,20 +266,20 @@ async function takeTurn(
         name: agent.name,
         stepId,
         attempt,
-        instructions: agent.instructions,
+        instructions: agent.instructions(ctx),
         prompt,
         session: resume ? { resume } : { start: true },
       });
     } catch (e) {
-      await sweepForbiddenChanges(ctx.worktreePath, agent.mayChange, head);
+      await sweepForbiddenChanges(ctx.worktreePath, mayChange, head);
       throw e;
     }
     // A turn that did not succeed (failed, timed out, paused, abandoned) is swept silently: it is not used anyway.
     if (!result) {
-      await sweepForbiddenChanges(ctx.worktreePath, agent.mayChange, head).catch(() => {});
+      await sweepForbiddenChanges(ctx.worktreePath, mayChange, head).catch(() => {});
       return null;
     }
-    const forbidden = await sweepForbiddenChanges(ctx.worktreePath, agent.mayChange, head);
+    const forbidden = await sweepForbiddenChanges(ctx.worktreePath, mayChange, head);
     if (forbidden.length) {
       await ctx.openGate(
         "escalation",

@@ -11,6 +11,7 @@ export interface ProjectFields {
   maxConcurrentRuns: number;
   artDirectionPath: string;
   artFolder: string;
+  decisionsFolder: string;
   skillPacks: string[];
 }
 
@@ -26,11 +27,12 @@ export interface Draft {
   maxConcurrentRuns: number;
   artDirectionPath: string;
   artFolder: string;
+  decisionsFolder: string;
   skillPacks: string[];
 }
 
 /** The independent saves a Project has; each maps to one API call. */
-export type Section = "mainBranch" | "checks" | "quickChecks" | "setup" | "concurrency" | "art" | "skillPacks";
+export type Section = "mainBranch" | "checks" | "quickChecks" | "setup" | "concurrency" | "art" | "decisions" | "skillPacks";
 
 export function draftOf(p: ProjectFields): Draft {
   return {
@@ -42,6 +44,7 @@ export function draftOf(p: ProjectFields): Draft {
     maxConcurrentRuns: p.maxConcurrentRuns,
     artDirectionPath: p.artDirectionPath,
     artFolder: p.artFolder,
+    decisionsFolder: p.decisionsFolder,
     skillPacks: [...p.skillPacks],
   };
 }
@@ -62,6 +65,7 @@ export function changedSections(p: ProjectFields, d: Draft): Section[] {
   if (!sameList(commandsOf(d.setup), p.setup)) out.push("setup");
   if (Number(d.maxConcurrentRuns) !== p.maxConcurrentRuns) out.push("concurrency");
   if (d.artDirectionPath !== p.artDirectionPath || d.artFolder !== p.artFolder) out.push("art");
+  if (d.decisionsFolder !== p.decisionsFolder) out.push("decisions");
   if (!sameList(d.skillPacks, p.skillPacks)) out.push("skillPacks");
   return out;
 }

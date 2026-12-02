@@ -93,9 +93,11 @@ afterEach(() => {
   cleanups.splice(0).forEach((c) => c());
 });
 
+let lastRemote: TempRemote;
 async function project(checks: string[] = []): Promise<Project> {
   const { repo, remote } = createRepoWithBareRemote({ remote: `git@github.com:acme/conversation-${++counter}.git` }) as { repo: TempRepo; remote: TempRemote };
   cleanups.push(repo.cleanup, remote.cleanup);
+  lastRemote = remote;
   const registered = await forge.registerProject({ path: repo.path });
   remote.pointOriginAtBare();
   return checks.length ? forge.setChecks(registered.id, checks) : registered;
@@ -354,6 +356,29 @@ describe("what the Griller may change in the Project", () => {
     // What it may change stays; no turn was recorded for the turn that broke the rule.
     expect(readFileSync(join(run.worktreePath!, "GLOSSARY.md"), "utf8")).toContain("Double jump");
     expect(run.conversation).toEqual([]);
+  });
+
+  it("writes its records in the Project's decisions folder, and never changes one the default branch already has", async () => {
+    const p = await project();
+    lastRemote.advance("docs/decisions/0029-danger.md", "# Danger\n\nStatus: accepted\n");
+    await forge.setDecisionsFolder(p.id, "docs/decisions");
+    claude.use(
+      script([
+        (step) => {
+          write(step, "docs/decisions/0042-fire-bar.md", "# Fire bar\n\nSupersedes 0029.\n");
+          write(step, "docs/decisions/0029-danger.md", "# Danger\n\nStatus: superseded\n");
+          return questions();
+        },
+      ]),
+    );
+
+    const run = await feature(p);
+
+    expect(claude.steps[0]!.instructions).toContain("docs/decisions/");
+    expect(claude.steps[0]!.instructions).not.toContain("docs/adr/");
+    expect(open(run)).toMatchObject({ kind: "escalation", stepId: "griller", evidence: "docs/decisions/0029-danger.md" });
+    expect(readFileSync(join(run.worktreePath!, "docs/decisions/0029-danger.md"), "utf8")).toContain("Status: accepted");
+    expect(existsSync(join(run.worktreePath!, "docs/decisions/0042-fire-bar.md"))).toBe(true);
   });
 
   it("puts back a file it committed itself", async () => {
