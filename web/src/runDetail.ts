@@ -35,7 +35,7 @@ export interface RailItem {
 }
 
 /**
- * A Step's loop: the Step it goes back to, and the passes the engine counted since the last fresh budget against its
+ * A Step's loop: the Step it goes back to, and the times it sent the work back since the last fresh budget against its
  * limit ("↩ Developer 2 / 3"). A Gate's loop is the human's rejection, which no limit caps.
  */
 export interface RailLoop {

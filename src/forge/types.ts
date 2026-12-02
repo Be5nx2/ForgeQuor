@@ -264,7 +264,7 @@ export interface StepState {
   onReject: string | null;
   /** How many passes its loop allows before an Escalation (`max_attempts`). */
   maxAttempts: number;
-  /** The passes counted against `maxAttempts` since the human last gave the Step a fresh budget (retry, go back), as the engine counts them. */
+  /** The times the Step sent the work back since the human last gave it a fresh budget (retry, go back): what `maxAttempts` caps. */
   counted: number;
   /** The Step only runs when the Run has its `when` input (Assets). */
   conditional: boolean;

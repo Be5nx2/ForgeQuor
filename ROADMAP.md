@@ -45,6 +45,10 @@ From Dogfood Notes #12 to #23 (`docs/dogfood/export_forgequor_2026-12-02_093331.
   - Blocked by: none
   - Acceptance: the final Gate (and any Gate of a Run that has commits) shows a "Try it in your checkout" block with two copy-ready commands for the Project's local folder: one that stops when the checkout has uncommitted changes and otherwise switches it, detached, to the Run's branch (which Git refuses to check out as a branch while the Run's worktree holds it), and one that throws away what the editor re-saved and goes back to the branch it was on; a short line says why (a game engine opens the usual project, no new import); front logic tested (commands built from the Project folder and the Run's branch), checked in a browser.
   - Not done here: a button or a `forgequor try` command that runs them (Icebox).
+- [x] `pol-18` **A loop counts its send backs, not its passes**: a Step's `max_attempts` caps the times it sent the work back since the last fresh budget.
+  - Spec: none; seen on Run #23 (the Checks passed while the Review sent the Developer back, then escalated on their first failure), shown by `pol-13`'s loop counts
+  - Blocked by: `pol-13`
+  - Acceptance: a Step that passes while a later Step sends the Run back keeps its budget; only its own rejections count, and a retry or go back starts them from zero; the Escalation's "after N attempts" counts those rejections; the Run detail's loop count is the same number; Runs in flight start from no send back; Forge test (Checks that passed twice then fail once loop back instead of escalating).
 
 ### Converging Review
 
