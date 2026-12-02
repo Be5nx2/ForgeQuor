@@ -52,7 +52,20 @@ From Dogfood Notes #12 to #23 (`docs/dogfood/export_forgequor_2026-12-02_093331.
 
 ### Converging Review
 
-A Review round after the first does not know what the previous round said: each Reviewer reads the whole change afresh, so Run #23 needed six rounds, each finding defects that were already there before. Spec: `docs/specs/converging-review.md` (Dogfood Note #19). Tickets come after the human has read the spec.
+A Review round after the first does not know what the previous round said: each Reviewer reads the whole change afresh, so Run #23 needed six rounds, each finding defects that were already there before. Spec: `docs/specs/converging-review.md` (Dogfood Note #19).
+
+- [ ] `cr-01` **A follow-up round starts from the previous one**: from the second round of a Review in an Iteration, the Reviewers and the Consolidator check the previous round's findings and review in full what changed since, instead of reading the whole change afresh.
+  - Spec: `docs/specs/converging-review.md`
+  - Blocked by: none
+  - Acceptance: each Review records the commit it read (a nullable column; older Reviews have none); a follow-up round's prompt gives the previous round's final Review (the Consolidator's, or the only Reviewer's in solo), its commit and the command to see what changed since; its instructions say to first give each earlier finding's status (fixed, not fixed, fixed but broke something) after checking the code, then review the change since that commit in full; the first round of each Iteration, and the first after a human Feedback on a review Gate, stays a full Review; a Run whose Reviews have no recorded commit reviews as today; solo and duo alike; Forge tests (a follow-up round's prompt names the previous Review and its commit, the first round's does not, a new Iteration starts with a full round, a Run with no recorded commit is unchanged).
+- [ ] `cr-02` **What blocks in a follow-up round**: in code the previous round already read, only a real defect sends the Developer back; other remarks are listed apart as Non-blocking.
+  - Spec: `docs/specs/converging-review.md`
+  - Blocked by: `cr-01`
+  - Acceptance: one definition of blocking, shared by the Reviewer and the Consolidator instructions (a confirmed behaviour contradicting the spec, the summary or the human's Feedback; a crash or a bug on a normal path; a test that leaves its sandbox; an earlier finding still not fixed), which the Project's guides do not override in a follow-up round; two optional Review sections, `Earlier findings:` and `Non-blocking:`, read as plain text in the body; "changes requested" only when Findings holds a blocking item; a Consolidator disagreement works as today; Forge tests (a follow-up round with only Non-blocking remarks and a pass verdict ends the loop; one with an earlier finding not fixed sends the Developer back with it); checked in a browser (a round's tab shows which earlier findings it closed).
+- [ ] `cr-03` **Non-blocking remarks at the final Gate**: the human finds every remark left for later in one place, without opening each round.
+  - Spec: `docs/specs/converging-review.md`
+  - Blocked by: `cr-02`
+  - Acceptance: the Review Brief comment Forgequor posts on the pull request has a "Left for later" section gathering the Non-blocking remarks of every round of the last Iteration, deduplicated by the Consolidator's latest Review; the final Gate's evidence links to it; no section when there are none; Forge tests on what publish posts.
 
 ### Autopilot
 
