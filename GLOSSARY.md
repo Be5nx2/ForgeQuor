@@ -148,6 +148,10 @@ _Avoid_: Prompt, command, recipe
 A named group of **Skills** for one audience (shared, godot, forgequor); every **Run** gets the shared pack, a **Project** picks any others its **Agents** use, and its own **Skills** win over a pack's.
 _Avoid_: Skill set, bundle, plugin
 
+**Role Guide**:
+A file of the **Project** that one **Agent** follows on top of its own instructions (an agent file, a review method), named for that **Agent** in `forgequor/roles.yaml`; Forgequor's own instructions win where they disagree.
+_Avoid_: Agent file, persona, role prompt
+
 **Artist**:
 The **Agent** that produces game art assets from prompts settled during spec grilling, following the **Project**'s **Art Direction**.
 _Avoid_: Graphiste, designer, illustrator
