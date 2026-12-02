@@ -5,6 +5,7 @@ All notable changes to Forgequor. Format: [Keep a Changelog](https://keepachange
 ## [Unreleased]
 
 ### Added
+- Try it in your checkout: the final Gate, and any Gate of a Run whose branch has commits, shows two commands ready to copy, one that switches the Project's own checkout, detached, to the Run's branch (stopping on uncommitted changes or new files), and one that goes back to the branch it was on, so a game engine opens the usual project (pol-17).
 - Role Guides: a Project names in `forgequor/roles.yaml` the files each Agent follows (an agent file, a review method), read from the Run's worktree and handed to the Agent in full after its own instructions; a broken roles file stops the Step at an Escalation saying why (rg-01).
 
 ### Fixed

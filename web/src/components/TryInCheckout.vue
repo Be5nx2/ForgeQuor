@@ -26,14 +26,14 @@ async function copy(which: "tryIt" | "back") {
       Your game engine opens your usual project, with no new import. The Run's worktree holds its branch, so your checkout takes it detached.
     </p>
     <div class="cmd">
-      <span class="label">Try the Run (stops if you have uncommitted changes)</span>
+      <span class="label">Try the Run (stops if your checkout has changes or new files)</span>
       <pre>{{ commands.tryIt }}</pre>
-      <button type="button" class="btn btn-ghost" :aria-label="'Copy the command to try the Run'" @click="copy('tryIt')">{{ copied === "tryIt" ? "Copied" : "Copy" }}</button>
+      <button type="button" class="btn btn-ghost" aria-label="Copy the command to try the Run" @click="copy('tryIt')">{{ copied === "tryIt" ? "Copied" : "Copy" }}</button>
     </div>
     <div class="cmd">
-      <span class="label">Back to your branch (throws away what the editor re-saved)</span>
+      <span class="label">Back to your branch, run once (throws away the edits the editor re-saved; new files it made stay)</span>
       <pre>{{ commands.back }}</pre>
-      <button type="button" class="btn btn-ghost" :aria-label="'Copy the command to go back'" @click="copy('back')">{{ copied === "back" ? "Copied" : "Copy" }}</button>
+      <button type="button" class="btn btn-ghost" aria-label="Copy the command to go back" @click="copy('back')">{{ copied === "back" ? "Copied" : "Copy" }}</button>
     </div>
   </details>
 </template>

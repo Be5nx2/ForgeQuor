@@ -1030,7 +1030,7 @@ export function createForge(deps: ForgeDeps): Forge {
   }
 
   /** How many commits the Run's branch has beyond its base, in the Project's clone; 0 once it has no branch (archived, or not started). */
-  async function commitsOf(run: Run): Promise<number> {
+  async function branchCommitsOf(run: Run): Promise<number> {
     if (!run.branch || run.archivedAt) return 0;
     const { rows } = await pool.query("SELECT local_path, default_branch FROM projects WHERE id = $1", [run.projectId]);
     return rows[0] ? commitsAhead(rows[0].local_path, run.branch, run.baseBranch ?? rows[0].default_branch) : 0;
@@ -1636,7 +1636,7 @@ export function createForge(deps: ForgeDeps): Forge {
       const run = toRun(rows[0]);
       return {
         ...run,
-        commits: await commitsOf(run),
+        commits: await branchCommitsOf(run),
         steps: await stepsOf(run),
         assets,
         iterations,

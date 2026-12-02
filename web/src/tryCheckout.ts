@@ -10,7 +10,8 @@ const quoted = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
 export function tryCommands(localPath: string, branch: string): { tryIt: string; back: string } {
   const folder = `cd ${quoted(localPath)}`;
   return {
-    tryIt: `${folder} && if git diff --quiet HEAD; then git switch --detach ${quoted(branch)}; else echo 'Uncommitted changes: commit or stash them first.'; fi`,
+    // New files count too: a game editor's new ones would ride along, or stop the switch half-way.
+    tryIt: `${folder} && if [ -z "$(git status --porcelain)" ]; then git switch --detach ${quoted(`refs/heads/${branch}`)}; else echo 'Uncommitted changes: commit or stash them first.'; fi`,
     back: `${folder} && git switch --discard-changes -`,
   };
 }

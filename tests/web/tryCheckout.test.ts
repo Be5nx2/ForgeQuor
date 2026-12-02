@@ -4,11 +4,11 @@ import { offersTry, tryCommands } from "../../web/src/tryCheckout.js";
 const BRANCH = "forgequor/23-implement-the-fire-bar-trap-as-specified";
 
 describe("the commands to try a Run in the Project's own checkout", () => {
-  it("switch the checkout, detached, to the Run's branch, unless it has uncommitted changes", () => {
+  it("switch the checkout, detached, to the Run's branch, unless it has uncommitted changes or new files", () => {
     const { tryIt } = tryCommands("/Users/me/Yet-Another-Platformer", BRANCH);
 
     expect(tryIt).toBe(
-      `cd '/Users/me/Yet-Another-Platformer' && if git diff --quiet HEAD; then git switch --detach '${BRANCH}'; else echo 'Uncommitted changes: commit or stash them first.'; fi`,
+      `cd '/Users/me/Yet-Another-Platformer' && if [ -z "$(git status --porcelain)" ]; then git switch --detach 'refs/heads/${BRANCH}'; else echo 'Uncommitted changes: commit or stash them first.'; fi`,
     );
   });
 
