@@ -75,14 +75,21 @@ async function dropProduced(db: Db, runId: number, iteration: number, replayed: 
 }
 
 /**
+ * The highest attempt number recorded for a Step in the Iteration: a pass that stopped at an Escalation was recorded but
+ * not counted as finished, and the redo must not take its number again.
+ */
+const RECORDED = "COALESCE((SELECT max(a.attempt) FROM step_attempts a WHERE a.run_id = step_states.run_id AND a.iteration = step_states.iteration AND a.step_id = step_states.step), 0)";
+
+/**
  * Puts Steps back to waiting at the human's word (an Escalation's retry or go back): they replay with a fresh attempt
  * budget, forgetting the inputs they produced, the Gates they opened and why they were sent back. Their attempts keep
- * counting up, so the record of what ran stays in order. Run it in the decision's transaction.
+ * counting up from the last one recorded, so the record of what ran stays in order and no number is taken twice. Run it in the decision's transaction.
  */
 export async function redoSteps(db: Db, runId: number, iteration: number, stepIds: string[]): Promise<void> {
   await dropProduced(db, runId, iteration, stepIds);
   await db.query(
-    `UPDATE step_states SET status = 'waiting', sent_back = NULL, produced = '[]', budget_from = attempts, retried_at = now(),
+    `UPDATE step_states SET status = 'waiting', sent_back = NULL, produced = '[]', retried_at = now(),
+       attempts = GREATEST(attempts, ${RECORDED}), budget_from = GREATEST(attempts, ${RECORDED}),
        since_gate = (SELECT COALESCE(max(id), 0) FROM gates WHERE run_id = $1)
      WHERE run_id = $1 AND iteration = $2 AND step = ANY($3)`,
     [runId, iteration, stepIds],

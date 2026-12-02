@@ -36,6 +36,7 @@ describe("attemptStatus", () => {
     ["succeeded", "ok", "Succeeded"],
     ["failed", "bad", "Failed"],
     ["quota_exhausted", "idle", "Quota used up"],
+    ["refused", "bad", "Refused"],
   ] as const)("shows a %s attempt as %s %s", (status, kind, label) => {
     expect(attemptStatus(status)).toMatchObject({ kind, label });
   });

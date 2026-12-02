@@ -159,6 +159,7 @@ async function applyBatch(ctx: WorkflowContext, definition: WorkflowDefinition, 
       continue;
     }
     if (result.is === "changed") {
+      await ctx.records.refuseAttempts(step.id, state.attempts + 1, `It changed files outside the Run Notes:\n${result.files.join("\n")}`);
       await steps.set(step.id, { status: "failed" });
       await stopRun(() => ctx.openGate("escalation", `The read-only Step "${step.id}" changed files outside the Run Notes.`, result.files.join("\n"), step.id));
       continue;

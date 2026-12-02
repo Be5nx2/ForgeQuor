@@ -96,6 +96,7 @@ export function agentStepType(agents: ReadonlyMap<string, AgentModule>): StepTyp
           return [] as string[];
         });
         if (result && forbidden.length) {
+          await ctx.records.refuseAttempts(step.id, attempt.number, `It changed files it may not change, so they were put back as they were:\n${forbidden.join("\n")}`, agent.name);
           await ctx.openGate("escalation", `The ${(agent.label ?? capitalised(agent.name))} changed files it may not change, so they were put back as they were.`, forbidden.join("\n"));
           return stop;
         }
@@ -104,7 +105,10 @@ export function agentStepType(agents: ReadonlyMap<string, AgentModule>): StepTyp
       await agent.after?.(ctx);
       if (agent.harvest) {
         const harvest = await agent.harvest(ctx);
-        if ("invalid" in harvest) return { next: "reject", reason: harvest.invalid, to: step.id };
+        if ("invalid" in harvest) {
+          await ctx.records.refuseAttempts(step.id, attempt.number, harvest.invalid, agent.name);
+          return { next: "reject", reason: harvest.invalid, to: step.id };
+        }
         for (const input of harvest.produced) await ctx.records.giveInput(input, step.id);
       }
       return done;

@@ -301,6 +301,7 @@ async function runReviewing({ ctx, step, state }: StepRun, spec: ReviewingSpec):
     const parsed = readReview(ctx.worktreePath, spec.notePath, result.summary, spec.parse);
     if ("problem" in parsed) {
       problem = parsed.problem;
+      await ctx.records.refuseAttempts(step.id, attempt, problem, spec.name);
       continue;
     }
     writeNote(ctx.worktreePath, spec.notePath, `${parsed.body}\n\nVerdict: ${parsed.verdict}`);
