@@ -89,7 +89,7 @@ The first round of each Iteration stays a full Review, as today. A new Iteration
 
 ## Out of Scope
 
-- Changing `max_attempts` or how the engine counts rounds: the Checks counting their passed runs too (seen on Run #23) is a separate problem, not triaged (kept to see if it comes back).
+- Changing `max_attempts` or how the engine counts rounds: the Checks counting their passed runs too (seen on Run #23) was fixed apart, by `pol-18`.
 - Letting a Reviewer run the tests or the game.
 - The Run detail's per-round tabs (`pol-12`). This spec only makes each round's Review say which earlier findings it closed.
 - Any change to the Orchestrator's decisions on Autopilot beyond reading the new sections as part of the Review.

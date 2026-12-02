@@ -886,6 +886,6 @@ describe("a loop's limit", () => {
     expect(escalation(run)).toBeUndefined();
     expect(run.checks.map((c) => c.exitStatus)).toEqual([0, 0, 1, 0]);
     expect(stepsOf(run)).toEqual(["developer:done", "checks:done", "review:done", "publish:done", "final:running"]);
-    expect(run.steps.filter((s) => s.onReject).map((s) => [s.id, s.counted])).toEqual([["checks", 1], ["review", 2], ["final", 0]]);
+    expect(run.steps.filter((s) => s.onReject).map((s) => [s.id, s.rejections])).toEqual([["checks", 1], ["review", 2], ["final", 0]]);
   });
 });
