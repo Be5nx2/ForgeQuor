@@ -11,6 +11,11 @@ const step = (id: string, type: Step["type"], detail: string | null, status: Ste
   iteration: 1,
   status,
   attempts: 0,
+  onReject: null,
+  maxAttempts: 3,
+  counted: 0,
+  conditional: false,
+  runner: null,
   ...extra,
 });
 const attempt = (stepId: string, name: string, runner: string, status: RunDetail["attempts"][number]["status"] = "succeeded") =>
@@ -102,6 +107,68 @@ describe("railOf", () => {
   it("marks 'Waiting for you' when the orchestrator attempt is not running (e.g. succeeded)", () => {
     const r = run({ gates: [gate("review", "review")], attempts: [attempt("review", "orchestrator", "claude", "succeeded")] });
     expect(railOf(r)[1]!.status.label).toBe("Waiting for you");
+  });
+});
+
+describe("railOf, as \"What will happen\" reads", () => {
+  // Run #23's feature Workflow, in its second Iteration, waiting at the final Gate.
+  const feature = () =>
+    run({
+      steps: [
+        step("griller", "conversation", "griller", "done", { runner: "claude" }),
+        step("artist", "artist", null, "done", { conditional: true, runner: "codex" }),
+        step("asset-gate", "gate", "asset", "done", { conditional: true, onReject: "artist" }),
+        step("developer", "agent", "developer", "done", { attempts: 7, runner: "claude" }),
+        step("spec-writer", "agent", "spec-writer", "waiting", { runner: "claude" }),
+        step("skipped", "agent", "architect", "skipped", { runner: "claude" }),
+        step("checks", "checks", null, "done", { onReject: "developer", attempts: 8, counted: 5 }),
+        step("review", "review", null, "done", { onReject: "developer", attempts: 9, counted: 3 }),
+        step("final", "gate", "final", "running", { onReject: "developer" }),
+      ],
+      attempts: [attempt("griller", "griller", "claude"), attempt("developer", "developer", "claude")],
+      gates: [gate("final", "final")],
+    });
+
+  it("makes the Steps that wait for the human stand out, with the Runner of those an Agent works too", () => {
+    const rail = railOf(feature()).filter((r) => !r.sub);
+    expect(rail.map((r) => [r.key, r.human, r.runner])).toEqual([
+      ["griller", true, "claude"],
+      ["artist", false, "codex"],
+      ["asset-gate", true, null],
+      ["developer", false, "claude"],
+      ["spec-writer", false, "claude"],
+      ["skipped", false, "claude"],
+      ["checks", false, null],
+      ["review", false, null],
+      ["final", true, null],
+    ]);
+  });
+
+  it("says which Steps only run with Assets", () => {
+    expect(railOf(feature()).filter((r) => r.conditional).map((r) => r.key)).toEqual(["artist", "asset-gate"]);
+  });
+
+  it("shows each loop with the passes it counted against its limit, a Gate's without one", () => {
+    const loops = Object.fromEntries(railOf(feature()).filter((r) => r.loop).map((r) => [r.key, r.loop]));
+    expect(loops).toEqual({
+      "asset-gate": { to: "Artist", limit: null },
+      checks: { to: "Developer", limit: { counted: 5, max: 3, state: "near" } },
+      review: { to: "Developer", limit: { counted: 3, max: 3, state: "near" } },
+      final: { to: "Developer", limit: null },
+    });
+  });
+
+  it("says a loop is spent only when its Step escalated, near when the next rejection would escalate", () => {
+    const limitOf = (over: Partial<Step>) => railOf(run({ steps: [step("dev", "agent", "developer", "done"), step("checks", "checks", null, "done", { onReject: "dev", ...over })] }))[1]!.loop!.limit;
+    expect(limitOf({ counted: 1 })!.state).toBe("ok");
+    expect(limitOf({ counted: 2 })!.state).toBe("near");
+    expect(limitOf({ counted: 3, status: "failed" })!.state).toBe("spent");
+  });
+
+  it("gives each Step its live state, the Runner of one that has not run yet from the Run's seats", () => {
+    const rail = railOf(feature());
+    const state = (key: string) => rail.find((r) => r.key === key)!.status.label;
+    expect([state("final"), state("developer"), state("spec-writer"), state("skipped")]).toEqual(["Waiting for you", "Done", "Not started", "Skipped"]);
   });
 });
 

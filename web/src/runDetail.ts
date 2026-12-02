@@ -26,6 +26,22 @@ export interface RailItem {
   model: string | null;
   /** The effort it ran with; null for the Runner's default (and attempts from before efforts were recorded). */
   effort: string | null;
+  /** A Gate or a Conversation: the Run stops there for the human ("you"), as "What will happen" marks it. */
+  human: boolean;
+  /** Only runs when the Run was given Assets. */
+  conditional: boolean;
+  /** Where the Step sends the Run when it rejects, and how close its next Escalation is; null when it loops nowhere. */
+  loop: RailLoop | null;
+}
+
+/**
+ * A Step's loop: the Step it goes back to, and the passes the engine counted since the last fresh budget against its
+ * limit ("↩ Developer 2 / 3"). A Gate's loop is the human's rejection, which no limit caps.
+ */
+export interface RailLoop {
+  to: string;
+  /** `near` when the next rejection opens an Escalation, `spent` once the Step escalated. */
+  limit: { counted: number; max: number; state: "ok" | "near" | "spent" } | null;
 }
 
 const titleCase = (s: string) => s.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
@@ -103,9 +119,12 @@ export function railOf(run: RunDetail): RailItem[] {
       status,
       mark: MARK_OF[status.kind],
       note: notes.join(" · "),
-      runner: step.type === "review" ? null : (last?.runner ?? null),
+      runner: step.type === "review" ? null : (last?.runner ?? step.runner),
       model: step.type === "review" ? null : (last?.model ?? null),
       effort: step.type === "review" ? null : (last?.effort ?? null),
+      human: step.type === "gate" || step.type === "conversation",
+      conditional: step.conditional,
+      loop: loopOf(run, step),
     });
     if (step.type !== "review") continue;
     // Each Agent's latest attempt of the Step in its current Iteration.
@@ -113,10 +132,19 @@ export function railOf(run: RunDetail): RailItem[] {
     for (const a of attempts.filter((x) => x.iteration === step.iteration)) latest.set(a.step, a);
     for (const [name, a] of latest) {
       const s = attemptStatus(a.status);
-      items.push({ key: `${step.id}/${name}`, label: agentLabel(name, solo), sub: true, status: s, mark: MARK_OF[s.kind], note: `Attempt ${a.attempt}`, runner: a.runner, model: a.model, effort: a.effort ?? null });
+      items.push({ key: `${step.id}/${name}`, label: agentLabel(name, solo), sub: true, status: s, mark: MARK_OF[s.kind], note: `Attempt ${a.attempt}`, runner: a.runner, model: a.model, effort: a.effort ?? null, human: false, conditional: false, loop: null });
     }
   }
   return items;
+}
+
+function loopOf(run: RunDetail, step: Step): RailLoop | null {
+  const target = step.onReject ? run.steps.find((s) => s.id === step.onReject) : undefined;
+  if (!target) return null;
+  if (step.type === "gate") return { to: stepLabel(target), limit: null };
+  const { counted, maxAttempts: max } = step;
+  const state = step.status === "failed" && counted >= max ? "spent" : counted + 1 >= max ? "near" : "ok";
+  return { to: stepLabel(target), limit: { counted, max, state } };
 }
 
 /** Where the human lands when the URL names no Step: the Step that waits for them, else the one running, else the last one that finished, else the first. */

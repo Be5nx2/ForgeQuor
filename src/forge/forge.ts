@@ -22,7 +22,7 @@ import { silentNotifier, type Notifier } from "./notifier.js";
 import { createQuotaKeeper } from "./quota.js";
 import { createRunRecords, toReview } from "./run-records.js";
 import { reviewStepType } from "./review.js";
-import { buildSeats, type RunnerName, type SeatSettings } from "./seats.js";
+import { buildSeats, DEFAULT_RUNNERS, SEAT_NAMES, type RunnerName, type SeatName, type SeatSettings } from "./seats.js";
 import { createTeamStore, parseSeatOverrides, settingsOf, withOverrides, type Team, type TeamChange } from "./team.js";
 import { builtInExtensions } from "./builtin.js";
 import { delegates, parseAutopilot, type AutopilotInput } from "./autopilot.js";
@@ -1018,22 +1018,36 @@ export function createForge(deps: ForgeDeps): Forge {
   }
 
   async function stepsOf(run: Run): Promise<StepState[]> {
-    const { rows: frozen } = await pool.query("SELECT definition FROM runs WHERE id = $1", [run.id]);
+    const { rows: frozen } = await pool.query("SELECT definition, seats, seat_overrides FROM runs WHERE id = $1", [run.id]);
     const definition: WorkflowDefinition | undefined = frozen[0]?.definition ?? workflows.get(run.workflow)?.definition;
+    // The seats the Run froze when it started; before that, what it was launched with over the defaults.
+    const seatSettings: SeatSettings = frozen[0]?.seats ?? frozen[0]?.seat_overrides ?? {};
+    const runnerOf = (seat: string | null) =>
+      seat && (SEAT_NAMES as readonly string[]).includes(seat) ? (seatSettings[seat as SeatName]?.runner ?? DEFAULT_RUNNERS[seat as SeatName]) : null;
     if (!definition) return [];
-    const { rows } = await pool.query("SELECT step, status, attempts FROM step_states WHERE run_id = $1 AND iteration = $2", [run.id, run.iteration]);
+    const { rows } = await pool.query("SELECT step, status, attempts, budget_from FROM step_states WHERE run_id = $1 AND iteration = $2", [run.id, run.iteration]);
     const recorded = new Map(rows.map((r) => [r.step as string, r]));
     // A Run from before M3a has no recorded Steps; once approved, merged or closed it went through all of them.
     const wentThrough = !rows.length && ["approved", "merged", "closed"].includes(run.state);
-    return definition.steps.map((s) => ({
-      id: s.id,
-      type: s.type,
-      detail: s.type === "agent" || s.type === "conversation" ? s.agent : s.type === "gate" ? s.gate : null,
-      needs: s.needs,
-      iteration: run.iteration,
-      status: recorded.get(s.id)?.status ?? (wentThrough ? "done" : "waiting"),
-      attempts: recorded.get(s.id)?.attempts ?? 0,
-    }));
+    return definition.steps.map((s) => {
+      const row = recorded.get(s.id);
+      const agent = s.type === "agent" || s.type === "conversation" ? s.agent : null;
+      return {
+        id: s.id,
+        type: s.type,
+        detail: agent ?? (s.type === "gate" ? s.gate : null),
+        needs: s.needs,
+        iteration: run.iteration,
+        status: row?.status ?? (wentThrough ? "done" : "waiting"),
+        attempts: row?.attempts ?? 0,
+        onReject: s.onReject ?? null,
+        maxAttempts: s.maxAttempts,
+        // As the engine counts toward an Escalation: the passes since the human last gave the Step a fresh budget.
+        counted: Math.max(0, (row?.attempts ?? 0) - (row?.budget_from ?? 0)),
+        conditional: s.when !== undefined,
+        runner: runnerOf(s.type === "artist" ? "artist" : agent),
+      };
+    });
   }
 
   /** Works on a Run until it waits at a Gate, pauses, or is abandoned; starts over from what is recorded if it was worked on before. */
