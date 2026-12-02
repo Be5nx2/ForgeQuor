@@ -19,9 +19,11 @@ const lit = computed(() => {
   return props.rail.length ? Math.round(((last + 1) / props.rail.length) * 100) : 0;
 });
 
-/** "↩ Developer 2 / 3"; near (the next rejection escalates) or spent once the passes reach the limit. */
-const loopText = (l: RailLoop) => `↩ ${l.to}${l.max === null ? "" : ` ${l.counted} / ${l.max}`}`;
-const loopState = (l: RailLoop) => (l.max === null ? "" : l.counted! >= l.max ? "spent" : l.counted! + 1 >= l.max ? "near" : "");
+/** "↩ Developer 2 / 3"; near when the next rejection escalates, spent once the passes reached the limit (it escalated). */
+const loopText = ({ to, limit }: RailLoop) => `↩ ${to}${limit ? ` ${limit.counted} / ${limit.max}` : ""}`;
+const loopState = ({ limit }: RailLoop) => (!limit ? "" : limit.counted >= limit.max ? "spent" : limit.counted + 1 >= limit.max ? "near" : "");
+const loopTitle = ({ limit }: RailLoop) =>
+  limit ? "Passes counted since the last fresh budget; one below the limit, the next rejection opens an Escalation" : "Rejecting here sends the Run back";
 
 function onKey(e: KeyboardEvent) {
   const by = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
@@ -47,10 +49,9 @@ function onKey(e: KeyboardEvent) {
       @keydown.enter.space.prevent="emit('select', r.key)"
     >
       <span class="what">
-        {{ r.label }} <small>{{ r.note }}<template v-if="r.conditional"> · if Assets</template></small>
-        <span class="sr-only"> · {{ r.status.label }}</span>
+        {{ r.label }}<template v-if="r.conditional"> <small>if Assets</small></template> <small>{{ r.note }} · {{ r.status.label }}</small>
         <span v-if="r.runner || r.human" class="used">{{ [runnerLabel(r), r.human ? "you" : ""].filter(Boolean).join(" · ") }}</span>
-        <span v-if="r.loop" class="loop" :class="loopState(r.loop)" :title="r.loop.max === null ? 'Rejecting here sends the Run back' : 'Passes counted against the limit; at the limit, the next rejection opens an Escalation'">{{ loopText(r.loop) }}</span>
+        <span v-if="r.loop" class="loop" :class="loopState(r.loop)" :title="loopTitle(r.loop)">{{ loopText(r.loop) }}</span>
       </span>
     </li>
   </ol>

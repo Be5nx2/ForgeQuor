@@ -15,6 +15,7 @@ const step = (id: string, type: Step["type"], detail: string | null, status: Ste
   maxAttempts: 3,
   counted: 0,
   conditional: false,
+  runner: null,
   ...extra,
 });
 const attempt = (stepId: string, name: string, runner: string, status: RunDetail["attempts"][number]["status"] = "succeeded") =>
@@ -114,10 +115,12 @@ describe("railOf, as \"What will happen\" reads", () => {
   const feature = () =>
     run({
       steps: [
-        step("griller", "conversation", "griller", "done"),
-        step("artist", "artist", null, "done", { conditional: true }),
+        step("griller", "conversation", "griller", "done", { runner: "claude" }),
+        step("artist", "artist", null, "done", { conditional: true, runner: "codex" }),
         step("asset-gate", "gate", "asset", "done", { conditional: true, onReject: "artist" }),
-        step("developer", "agent", "developer", "done", { attempts: 7 }),
+        step("developer", "agent", "developer", "done", { attempts: 7, runner: "claude" }),
+        step("spec-writer", "agent", "spec-writer", "waiting", { runner: "claude" }),
+        step("skipped", "agent", "architect", "skipped", { runner: "claude" }),
         step("checks", "checks", null, "done", { onReject: "developer", attempts: 8, counted: 5 }),
         step("review", "review", null, "done", { onReject: "developer", attempts: 9, counted: 3 }),
         step("final", "gate", "final", "running", { onReject: "developer" }),
@@ -130,9 +133,11 @@ describe("railOf, as \"What will happen\" reads", () => {
     const rail = railOf(feature()).filter((r) => !r.sub);
     expect(rail.map((r) => [r.key, r.human, r.runner])).toEqual([
       ["griller", true, "claude"],
-      ["artist", false, null],
+      ["artist", false, "codex"],
       ["asset-gate", true, null],
       ["developer", false, "claude"],
+      ["spec-writer", false, "claude"],
+      ["skipped", false, "claude"],
       ["checks", false, null],
       ["review", false, null],
       ["final", true, null],
@@ -146,16 +151,17 @@ describe("railOf, as \"What will happen\" reads", () => {
   it("shows each loop with the passes it counted against its limit, a Gate's without one", () => {
     const loops = Object.fromEntries(railOf(feature()).filter((r) => r.loop).map((r) => [r.key, r.loop]));
     expect(loops).toEqual({
-      "asset-gate": { to: "Artist", counted: null, max: null },
-      checks: { to: "Developer", counted: 5, max: 3 },
-      review: { to: "Developer", counted: 3, max: 3 },
-      final: { to: "Developer", counted: null, max: null },
+      "asset-gate": { to: "Artist", limit: null },
+      checks: { to: "Developer", limit: { counted: 5, max: 3 } },
+      review: { to: "Developer", limit: { counted: 3, max: 3 } },
+      final: { to: "Developer", limit: null },
     });
   });
 
-  it("gives the Step waiting for the human its live state", () => {
-    const final = railOf(feature()).find((r) => r.key === "final")!;
-    expect([final.mark, final.status.label]).toEqual(["wait", "Waiting for you"]);
+  it("gives each Step its live state, the Runner of one that has not run yet from the Run's seats", () => {
+    const rail = railOf(feature());
+    const state = (key: string) => rail.find((r) => r.key === key)!.status.label;
+    expect([state("final"), state("developer"), state("spec-writer"), state("skipped")]).toEqual(["Waiting for you", "Done", "Not started", "Skipped"]);
   });
 });
 

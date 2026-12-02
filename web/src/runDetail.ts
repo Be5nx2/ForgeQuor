@@ -36,12 +36,11 @@ export interface RailItem {
 
 /**
  * A Step's loop: the Step it goes back to, and the passes the engine counted since the last fresh budget against its
- * limit ("Review ↩ Developer 2 / 3"). A Gate's loop is the human's rejection, which no limit caps: both are null.
+ * limit ("↩ Developer 2 / 3"). A Gate's loop is the human's rejection, which no limit caps.
  */
 export interface RailLoop {
   to: string;
-  counted: number | null;
-  max: number | null;
+  limit: { counted: number; max: number } | null;
 }
 
 const titleCase = (s: string) => s.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
@@ -119,7 +118,7 @@ export function railOf(run: RunDetail): RailItem[] {
       status,
       mark: MARK_OF[status.kind],
       note: notes.join(" · "),
-      runner: step.type === "review" ? null : (last?.runner ?? null),
+      runner: step.type === "review" ? null : (last?.runner ?? step.runner),
       model: step.type === "review" ? null : (last?.model ?? null),
       effort: step.type === "review" ? null : (last?.effort ?? null),
       human: step.type === "gate" || step.type === "conversation",
@@ -141,8 +140,7 @@ export function railOf(run: RunDetail): RailItem[] {
 function loopOf(run: RunDetail, step: Step): RailLoop | null {
   const target = step.onReject ? run.steps.find((s) => s.id === step.onReject) : undefined;
   if (!target) return null;
-  const capped = step.type !== "gate";
-  return { to: stepLabel(target), counted: capped ? step.counted : null, max: capped ? step.maxAttempts : null };
+  return { to: stepLabel(target), limit: step.type === "gate" ? null : { counted: step.counted, max: step.maxAttempts } };
 }
 
 /** Where the human lands when the URL names no Step: the Step that waits for them, else the one running, else the last one that finished, else the first. */

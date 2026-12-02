@@ -167,8 +167,10 @@ describe("retrying the failed Step", () => {
     expect(loopOf(r, "draft")).toMatchObject({ onReject: null });
     expect(loopOf(r, "review")).toMatchObject({ onReject: "draft" });
 
+    // The retry gave a fresh budget of 2; verify failed twice more and escalated again, at 2 / 2.
     const again = await decide(openEscalation(r).id, { action: "retry" });
     expect(loopOf(again, "verify").counted).toBe(2);
+    expect(again.steps.map((s) => [s.id, s.runner])).toEqual([["draft", "claude"], ["refine", "claude"], ["verify", null], ["review", null]]);
   });
 
   it("goes on to the final Gate once what failed is fixed", async () => {

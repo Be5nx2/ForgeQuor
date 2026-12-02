@@ -268,6 +268,8 @@ export interface StepState {
   counted: number;
   /** The Step only runs when the Run has its `when` input (Assets). */
   conditional: boolean;
+  /** The Runner its seat works through, from the Run's seats; null for a Step no single seat works (a review, Checks, a Gate). */
+  runner: string | null;
 }
 
 /** A Review's verdict: the change passes, or the Developer must rework it; only the Consolidator can find a disagreement it cannot settle. */
