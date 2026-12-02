@@ -17,6 +17,8 @@ const bad = (label: string): Status => ({ kind: "bad", glyph: "✕", label });
 const idle = (label: string): Status => ({ kind: "idle", glyph: "○", label });
 const paused = (label = "Paused"): Status => ({ kind: "idle", glyph: "‖", label });
 const dropped = (label: string): Status => ({ kind: "idle", glyph: "–", label });
+/** Finished, but not a result yet: neutral colour, check shape. */
+const made = (label: string): Status => ({ kind: "idle", glyph: "✓", label });
 
 const RUN: Record<RunState, Status> = {
   queued: idle("Queued"),
@@ -50,7 +52,7 @@ const ATTEMPT: Record<StepAttempt["status"], Status> = {
 const ASSET: Record<AssetStatus, Status> = {
   pending: idle("Waiting for the Artist"),
   generating: running("Drawing"),
-  waiting: { kind: "idle", glyph: "✓", label: "Drawn" },
+  waiting: made("Drawn"),
   approved: ok("Approved"),
   rejected: bad("Rejected"),
 };

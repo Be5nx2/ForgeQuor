@@ -286,8 +286,8 @@ export function createAssetStore(pool: pg.Pool): AssetStore {
            WHERE a.id = $1 AND a.run_id = $2 AND ${PASSING} AND v.image_path IS NOT NULL ORDER BY v.id DESC LIMIT 1`,
           [assetId, runId],
         );
-        const v = latest.rows[0];
-        file = v && servableAssetFile(v.worktree_path, v.path);
+        const version = latest.rows[0];
+        file = version && servableAssetFile(version.worktree_path, version.path);
       }
       if (!file) throw new AssetNotFoundError(`No such Asset ${assetId} in Run ${runId}, or it has no image yet.`);
       return file;
