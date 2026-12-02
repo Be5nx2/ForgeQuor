@@ -269,6 +269,8 @@ describe("the Developer's work", () => {
     const run = await runToEnd(project);
 
     expect(git(run.worktreePath!, "log", "--format=%s", "origin/main..HEAD")).toBe("feat(player): add jump");
+    // What a Gate offers to try in the Project's own checkout leans on it.
+    expect(run.commits).toBe(1);
   });
 
   it("commits whatever the Developer left uncommitted", async () => {
@@ -341,6 +343,7 @@ describe("when the Developer cannot finish", () => {
     expect(run.state).toBe("waiting");
     expect(run.attempts).toMatchObject([{ status: "failed", error: "claude crashed" }]);
     expect(run.gates).toMatchObject([{ kind: "escalation", actions: ["abandon"], evidence: "claude crashed" }]);
+    expect(run.commits).toBe(0);
   });
 
   it("opens an Escalation when the Run cannot be set up", async () => {

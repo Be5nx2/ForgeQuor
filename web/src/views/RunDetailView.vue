@@ -13,6 +13,8 @@ import AssetGallery from "../components/AssetGallery.vue";
 import ConversationReply from "../components/ConversationReply.vue";
 import ErrorState from "../components/ErrorState.vue";
 import GateActions from "../components/GateActions.vue";
+import TryInCheckout from "../components/TryInCheckout.vue";
+import { offersTry } from "../tryCheckout";
 import GateRecord from "../components/GateRecord.vue";
 import LiveLog from "../components/LiveLog.vue";
 import LoadingState from "../components/LoadingState.vue";
@@ -27,7 +29,11 @@ const route = useRoute();
 const router = useRouter();
 
 const run = ref<RunDetail | null>(null);
-const projectName = ref("");
+const projects = ref<Project[]>([]);
+const project = computed(() => projects.value.find((p) => p.id === run.value?.projectId));
+const projectName = computed(() => project.value?.name ?? "");
+/** The Project's own checkout, where a Gate offers to try the Run. */
+const projectPath = computed(() => project.value?.localPath ?? "");
 const error = ref("");
 /** Why the Run could not load (a failed action stays in `error`, above the Run). */
 const loadError = ref("");
@@ -152,7 +158,7 @@ let stopFollowing: () => void;
 onMounted(() => {
   load();
   getJson<Project[]>("/api/projects").then(
-    (all) => (projectName.value = all.find((p) => p.id === run.value?.projectId)?.name ?? ""),
+    (all) => (projects.value = all),
     () => {}, // the Project's name is a convenience in the header
   );
   stopFollowing = liveEvents.follow((u) => {
@@ -219,6 +225,7 @@ onUnmounted(() => stopFollowing?.());
           <template v-else>{{ g.reason }}</template>
           <button v-if="gateElsewhere(g.stepId)" type="button" class="link" @click="select(gateElsewhere(g.stepId)!)">Show the {{ stepName(g.stepId) }} Step</button>
           <details v-if="g.evidence && !stepName(g.stepId)"><summary>Evidence</summary><pre>{{ g.evidence }}</pre></details>
+          <TryInCheckout v-if="projectPath && offersTry(run, g)" :local-path="projectPath" :branch="run.branch!" />
         </div>
         <div class="gate-decide">
           <p v-if="gateDeciding(g)" class="muted deciding-note">You may still decide — your choice wins.</p>

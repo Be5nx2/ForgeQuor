@@ -193,6 +193,11 @@ export async function fetchedCommit(repoRoot: string, branch: string): Promise<s
   return git(repoRoot, "rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}`);
 }
 
+/** How many commits the local `branch` has that `origin/<base>` has not, in the clone; 0 when either cannot be read. */
+export async function commitsAhead(repoRoot: string, branch: string, base: string): Promise<number> {
+  return Number(await git(repoRoot, "rev-list", "--count", `refs/remotes/origin/${base}..refs/heads/${branch}`)) || 0;
+}
+
 /** Whether the remote `origin` holds `branch`; null when it cannot be told (no network, no remote). */
 export async function remoteHasBranch(repoRoot: string, branch: string): Promise<boolean | null> {
   const out = await git(repoRoot, "ls-remote", "--heads", "origin", `refs/heads/${branch}`);

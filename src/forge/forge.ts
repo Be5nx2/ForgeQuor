@@ -65,7 +65,7 @@ import type {
 } from "./types.js";
 import { createChecksTurns } from "./checks-turns.js";
 import { offeredSkillPacks, placeSkillPacks, SHARED_SKILL_PACK, SKILLS_ROOT } from "./skill-pack.js";
-import { createRunWorktree, existsInBranch, inspectRepository, listInBranch, readInBranch, RegistrationError, fetchBranch, fetchedBranches, fetchedCommit, forgetFetchedBranch, isBranchName, remoteHasBranch, remoteHeads, removeRunWorktree, repositoryPath, runFoldersUnder, slugify } from "./workspace.js";
+import { commitsAhead, createRunWorktree, existsInBranch, inspectRepository, listInBranch, readInBranch, RegistrationError, fetchBranch, fetchedBranches, fetchedCommit, forgetFetchedBranch, isBranchName, remoteHasBranch, remoteHeads, removeRunWorktree, repositoryPath, runFoldersUnder, slugify } from "./workspace.js";
 
 export type { SeatSettings };
 export { RegistrationError, AssetNotFoundError, DogfoodExportError, DogfoodNoteNotFoundError, DogfoodNoteTransitionError, GateError, InvalidAutopilotError, InvalidBaseBranchError, InvalidInputError, InvalidSeatError, RemovalInterruptedError, RunNotFoundError, RunStateError, SeatLockedError };
@@ -1029,6 +1029,13 @@ export function createForge(deps: ForgeDeps): Forge {
     return { ...gate, redo: { goBack } };
   }
 
+  /** How many commits the Run's branch has beyond its base, in the Project's clone; 0 once it has no branch (archived, or not started). */
+  async function commitsOf(run: Run): Promise<number> {
+    if (!run.branch || run.archivedAt) return 0;
+    const { rows } = await pool.query("SELECT local_path, default_branch FROM projects WHERE id = $1", [run.projectId]);
+    return rows[0] ? commitsAhead(rows[0].local_path, run.branch, run.baseBranch ?? rows[0].default_branch) : 0;
+  }
+
   async function stepsOf(run: Run): Promise<StepState[]> {
     const { rows: frozen } = await pool.query("SELECT definition, seats, seat_overrides FROM runs WHERE id = $1", [run.id]);
     const definition: WorkflowDefinition | undefined = frozen[0]?.definition ?? workflows.get(run.workflow)?.definition;
@@ -1626,9 +1633,11 @@ export function createForge(deps: ForgeDeps): Forge {
       for (const g of gates.rows.filter((g) => g.decision === "reject")) {
         iterations.push({ number: g.iteration + 1, feedback: g.feedback ?? parts.map((p) => p.gates.get(Number(g.id))?.feedback ?? null).find(Boolean) ?? null });
       }
+      const run = toRun(rows[0]);
       return {
-        ...toRun(rows[0]),
-        steps: await stepsOf(toRun(rows[0])),
+        ...run,
+        commits: await commitsOf(run),
+        steps: await stepsOf(run),
         assets,
         iterations,
         attempts: attempts.rows.map(toAttempt),
