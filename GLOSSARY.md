@@ -72,6 +72,10 @@ _Avoid_: Design doc, technical spec, plan
 A Reviewer's findings on a **Run**'s change, against the **Project**'s standards and the **Run**'s spec, ending in pass or changes requested.
 _Avoid_: Verdict (that is one **Asset**'s decision at an **Asset Gate**), code review report
 
+**Round**:
+One pass of a **Run**'s review within an **Iteration**: its Reviews and the one the **Run** acts on. The first round of an **Iteration** reads the whole change; a follow-up round starts from the previous round's Review, checks its findings and reads in full what changed since the commit it read.
+_Avoid_: Review cycle, pass
+
 **Review Brief**:
 The comment a **Run** posts on its pull request for the final **Gate**: what the change does, where to look closely, and what to test.
 _Avoid_: PR summary, PR description, review comment

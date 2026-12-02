@@ -874,7 +874,7 @@ describe("duo review", () => {
 
 describe("a follow-up round of a Review (cr-01)", () => {
   const asked = review("changes requested", "Summary: No test.\n\nFindings:\n- fix.txt:1 - the reproducing test is missing.\n\nDoubts: None.");
-  const headOf = (cwd: string) => execFileSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).trim();
+  const branchHead = (cwd: string) => execFileSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).trim();
 
   it("records with each Review the commit it read", async () => {
     const { project: p } = await project();
@@ -884,7 +884,7 @@ describe("a follow-up round of a Review (cr-01)", () => {
 
     const [first, second] = run.reviews;
     expect(first!.commit).toMatch(/^[0-9a-f]{40}$/);
-    expect(second!.commit).toBe(headOf(run.worktreePath!));
+    expect(second!.commit).toBe(branchHead(run.worktreePath!));
     expect(first!.commit).not.toBe(second!.commit);
   });
 
@@ -902,6 +902,7 @@ describe("a follow-up round of a Review (cr-01)", () => {
     expect(second!.prompt).toContain(`git diff ${commit}..HEAD`);
     expect(second!.prompt).toContain("the reproducing test is missing.");
     expect(second!.prompt).toMatch(/fixed, not fixed, or fixed but broke something/);
+    expect(second!.prompt).toContain('the verdict "changes requested"');
   });
 
   it("starts each Iteration with a full round", async () => {

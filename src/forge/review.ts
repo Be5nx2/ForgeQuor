@@ -114,21 +114,22 @@ export interface ReviewerPromptInput {
   previous?: Review | null;
 }
 
+/** How a Reviewer of a follow-up round checks the previous round's findings. */
+const REVIEWER_CHECKS = "First, check each of its findings against the code as it is now";
+/** How the Consolidator of a follow-up round settles them, from what each Reviewer said of them. */
+const CONSOLIDATOR_CHECKS =
+  "First, settle each of its findings: each Reviewer gave its status; check it against the code, and keep a finding open when a Reviewer says it is not fixed and you confirm it";
+
 /**
  * What a follow-up round is given and told: the previous round's final Review, the commit it read, and to check its
- * findings before it reads in full what changed since. `whose` says whose earlier statuses it gives (the Consolidator
- * reads the Reviewers' too). Empty for a full round.
+ * findings (as `check` says) before it reads in full what changed since. Empty for a full round.
  */
-function followUpRound(previous: Review | null | undefined, whose: "reviewer" | "consolidator"): string {
+function followUpRound(previous: Review | null | undefined, check: string): string {
   if (!previous?.commit) return "";
   const since = previous.commit;
-  const check =
-    whose === "reviewer"
-      ? "First, check each of its findings against the code as it is now"
-      : "First, settle each of its findings: each Reviewer gave its status; check it against the code, and keep a finding open when a Reviewer says it is not fixed and you confirm it";
   return `
 
-This is a follow-up round: the previous round of this Review asked for changes, and the Developer has worked on them since. That round read commit ${since}, and the Run acted on this Review of it:
+This is a follow-up round: the previous round of this Review gave the verdict "${previous.verdict}", and the Developer has worked on the change since. That round read commit ${since}, and the Run acted on this Review of it:
 
 --- Previous round's Review, verdict: ${previous.verdict} ---
 
@@ -136,7 +137,7 @@ ${previous.body}
 
 --- End of the previous round's Review ---
 
-${check}. Begin your Review, after the Summary, with an "Earlier findings:" section, one line per finding of that Review: fixed, not fixed, or fixed but broke something (say what). Then review in full what changed since that commit: run \`git log ${since}..HEAD --oneline\` and \`git diff ${since}..HEAD\`. The rest of the change was read by the previous round.`;
+${check}. In this round your Review has one more section than the format above, right after the Summary: "Earlier findings:", one line per finding of that Review, saying fixed, not fixed, or fixed but broke something (and what). Then review in full what changed since that commit: run \`git log ${since}..HEAD --oneline\` and \`git diff ${since}..HEAD\`. The rest of the change was read by the previous round.`;
 }
 
 /** What a Review of a Run that was grilled is also read against: the approved spec when there is one, else the confirmed summary. */
@@ -162,7 +163,7 @@ ${task}`;
   }
   prompt += `
 
-The change is everything since the branch the Run started from (\`${base}\`): run \`git log ${base}..HEAD --oneline\` and \`git diff ${base}...HEAD\`. Read the files it touches in full where the diff is not enough. Read the repository's own instructions and coding standards to know what the Project expects.${followUpRound(previous, "reviewer")}
+The change is everything since the branch the Run started from (\`${base}\`): run \`git log ${base}..HEAD --oneline\` and \`git diff ${base}...HEAD\`. Read the files it touches in full where the diff is not enough. Read the repository's own instructions and coding standards to know what the Project expects.${followUpRound(previous, REVIEWER_CHECKS)}
 
 Give your Review as your final message, in the fixed format, ending with the verdict line (you may also write it to ${notePath}).`;
   if (problem) prompt += `\n\nYour previous try could not be used: ${problem}`;
@@ -234,7 +235,7 @@ ${task}`;
 
 --- End of the Reviews ---
 
-The change is everything since the branch the Run started from (\`${base}\`): run \`git log ${base}..HEAD --oneline\` and \`git diff ${base}...HEAD\`. Read the files it touches in full where the diff is not enough, and check each remark above against them.${followUpRound(previous, "consolidator")}
+The change is everything since the branch the Run started from (\`${base}\`): run \`git log ${base}..HEAD --oneline\` and \`git diff ${base}...HEAD\`. Read the files it touches in full where the diff is not enough, and check each remark above against them.${followUpRound(previous, CONSOLIDATOR_CHECKS)}
 
 Give the one Review as your final message, in the fixed format, ending with the verdict line (you may also write it to ${notePath}).`;
   if (problem) prompt += `\n\nYour previous try could not be used: ${problem}`;
