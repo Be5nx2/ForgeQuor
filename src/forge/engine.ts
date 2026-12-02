@@ -178,14 +178,17 @@ async function applyBatch(ctx: WorkflowContext, definition: WorkflowDefinition, 
 
     const attempts = state.attempts + 1;
     const to = outcome.to ?? step.onReject;
-    const tried = attempts - state.budgetFrom;
-    if (!to || tried >= step.maxAttempts) {
-      await steps.set(step.id, { status: "failed", attempts });
-      const reason = to ? (types.get(step.type)?.exhausted?.(step, tried) ?? `Step "${step.id}" still rejects after ${tried} ${tried === 1 ? "attempt" : "attempts"}.`) : `Step "${step.id}" rejected, but it names no Step to go back to.`;
+    // Only the times the Step sent the work back count against its limit: the passes it finished in between do not.
+    const rejections = state.rejections + 1;
+    if (!to || rejections >= step.maxAttempts) {
+      await steps.set(step.id, { status: "failed", attempts, rejections });
+      const reason = to
+        ? (types.get(step.type)?.exhausted?.(step, rejections) ?? `Step "${step.id}" still rejects after ${rejections} ${rejections === 1 ? "attempt" : "attempts"}.`)
+        : `Step "${step.id}" rejected, but it names no Step to go back to.`;
       await stopRun(() => ctx.openGate("escalation", reason, outcome.reason, step.id));
       continue;
     }
-    await steps.set(step.id, { attempts });
+    await steps.set(step.id, { attempts, rejections });
     await steps.sendBack([...new Set([step.id, ...replaySet(definition, to)])], to, outcome.reason);
   }
   ctx.changed();

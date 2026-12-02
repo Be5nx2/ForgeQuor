@@ -1005,7 +1005,7 @@ export function createForge(deps: ForgeDeps): Forge {
 
   async function statesOf(runId: number, iteration: number): Promise<Map<string, StepRow>> {
     const { rows } = await pool.query("SELECT * FROM step_states WHERE run_id = $1 AND iteration = $2", [runId, iteration]);
-    return new Map(rows.map((r) => [r.step as string, { stepId: r.step, status: r.status, attempts: r.attempts, sentBack: r.sent_back, budgetFrom: r.budget_from, retriedAt: r.retried_at }]));
+    return new Map(rows.map((r) => [r.step as string, { stepId: r.step, status: r.status, attempts: r.attempts, sentBack: r.sent_back, rejections: r.rejections, retriedAt: r.retried_at }]));
   }
 
   /** What an open Escalation offers besides abandoning: the done Steps before the Step that failed it can go back to (none when it names no Step). */
@@ -1025,7 +1025,7 @@ export function createForge(deps: ForgeDeps): Forge {
     const runnerOf = (seat: string | null) =>
       seat && (SEAT_NAMES as readonly string[]).includes(seat) ? (seatSettings[seat as SeatName]?.runner ?? DEFAULT_RUNNERS[seat as SeatName]) : null;
     if (!definition) return [];
-    const { rows } = await pool.query("SELECT step, status, attempts, budget_from FROM step_states WHERE run_id = $1 AND iteration = $2", [run.id, run.iteration]);
+    const { rows } = await pool.query("SELECT step, status, attempts, rejections FROM step_states WHERE run_id = $1 AND iteration = $2", [run.id, run.iteration]);
     const recorded = new Map(rows.map((r) => [r.step as string, r]));
     // A Run from before M3a has no recorded Steps; once approved, merged or closed it went through all of them.
     const wentThrough = !rows.length && ["approved", "merged", "closed"].includes(run.state);
@@ -1042,8 +1042,7 @@ export function createForge(deps: ForgeDeps): Forge {
         attempts: row?.attempts ?? 0,
         onReject: s.onReject ?? null,
         maxAttempts: s.maxAttempts,
-        // As the engine counts toward an Escalation: the passes since the human last gave the Step a fresh budget.
-        counted: Math.max(0, (row?.attempts ?? 0) - (row?.budget_from ?? 0)),
+        counted: row?.rejections ?? 0,
         conditional: s.when !== undefined,
         runner: runnerOf(s.type === "artist" ? "artist" : agent),
       };

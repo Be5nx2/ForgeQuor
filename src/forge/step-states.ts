@@ -11,8 +11,8 @@ export interface StepRow {
   attempts: number;
   /** Why the Step was sent back to (the Check that failed, an invalid input), until it finishes again. */
   sentBack: string | null;
-  /** The `attempts` the Step had when the human last gave it a fresh attempt budget (retry, go back): its automatic loops count from there. */
-  budgetFrom: number;
+  /** The times the Step sent the work back since the human last gave it a fresh budget (retry, go back): what its `max_attempts` caps. */
+  rejections: number;
   /** When the human last gave it a fresh attempt budget, for the Step types that count attempts their own way (the Artist). */
   retriedAt: Date | null;
 }
@@ -26,7 +26,7 @@ export interface StepStates {
    */
   begin(definition: WorkflowDefinition, checkCount: number): Promise<void>;
   load(): Promise<Map<string, StepRow>>;
-  set(stepId: string, patch: { status?: StepStatus; attempts?: number; sentBack?: string | null }): Promise<void>;
+  set(stepId: string, patch: { status?: StepStatus; attempts?: number; rejections?: number; sentBack?: string | null }): Promise<void>;
   /** Sends Steps back to waiting, dropping the inputs they produced and the Gates they opened so far; `reason` is handed to `target`, the Step that does the work again. */
   sendBack(stepIds: string[], target: string, reason: string): Promise<void>;
 }
@@ -92,7 +92,7 @@ export async function redoSteps(db: Db, runId: number, iteration: number, stepId
   await dropProduced(db, runId, iteration, stepIds);
   await db.query(
     `UPDATE step_states SET status = 'waiting', sent_back = NULL, produced = '[]', retried_at = now(),
-       attempts = GREATEST(attempts, ${RECORDED}), budget_from = GREATEST(attempts, ${RECORDED}),
+       attempts = GREATEST(attempts, ${RECORDED}), rejections = 0,
        since_gate = (SELECT COALESCE(max(id), 0) FROM gates WHERE run_id = $1)
      WHERE run_id = $1 AND iteration = $2 AND step = ANY($3)`,
     [runId, iteration, stepIds],
@@ -105,7 +105,7 @@ export async function redoFailedSteps(db: Db, runId: number, iteration: number):
   if (rows.length) await redoSteps(db, runId, iteration, rows.map((r) => r.step as string));
 }
 
-const fresh = (stepId: string): StepRow => ({ stepId, status: "waiting", attempts: 0, sentBack: null, budgetFrom: 0, retriedAt: null });
+const fresh = (stepId: string): StepRow => ({ stepId, status: "waiting", attempts: 0, sentBack: null, rejections: 0, retriedAt: null });
 
 export function createStepStates(pool: pg.Pool, runId: number, iteration: number): StepStates {
   const toRow = (r: Record<string, any>): StepRow => ({
@@ -113,16 +113,16 @@ export function createStepStates(pool: pg.Pool, runId: number, iteration: number
     status: r.status,
     attempts: r.attempts,
     sentBack: r.sent_back,
-    budgetFrom: r.budget_from,
+    rejections: r.rejections,
     retriedAt: r.retried_at,
   });
 
   async function insert(rows: (StepRow & { produced?: string[] })[], at: number) {
     for (const r of rows) {
       await pool.query(
-        `INSERT INTO step_states (run_id, iteration, step, status, attempts, sent_back, produced, budget_from, retried_at)
+        `INSERT INTO step_states (run_id, iteration, step, status, attempts, sent_back, produced, rejections, retried_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING`,
-        [runId, at, r.stepId, r.status, r.attempts, r.sentBack, JSON.stringify(r.produced ?? []), r.budgetFrom, r.retriedAt],
+        [runId, at, r.stepId, r.status, r.attempts, r.sentBack, JSON.stringify(r.produced ?? []), r.rejections, r.retriedAt],
       );
     }
   }
@@ -206,9 +206,9 @@ export function createStepStates(pool: pg.Pool, runId: number, iteration: number
     async set(stepId, patch) {
       await pool.query(
         `UPDATE step_states SET status = COALESCE($4, status), attempts = COALESCE($5, attempts),
-           sent_back = CASE WHEN $6::boolean THEN $7 ELSE sent_back END
+           sent_back = CASE WHEN $6::boolean THEN $7 ELSE sent_back END, rejections = COALESCE($8, rejections)
          WHERE run_id = $1 AND iteration = $2 AND step = $3`,
-        [runId, iteration, stepId, patch.status ?? null, patch.attempts ?? null, patch.sentBack !== undefined, patch.sentBack ?? null],
+        [runId, iteration, stepId, patch.status ?? null, patch.attempts ?? null, patch.sentBack !== undefined, patch.sentBack ?? null, patch.rejections ?? null],
       );
     },
 
