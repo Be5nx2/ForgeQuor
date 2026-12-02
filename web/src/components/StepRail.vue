@@ -20,9 +20,9 @@ const lit = computed(() => {
 });
 
 /** "↩ Developer 2 / 3"; coloured by how close its Escalation is (`RailLoop`). */
-const loopText = ({ to, limit }: RailLoop) => `↩ ${to}${limit ? ` ${limit.counted} / ${limit.max}` : ""}`;
+const loopText = ({ to, limit }: RailLoop) => `↩ ${to}${limit ? ` ${limit.rejections} / ${limit.max}` : ""}`;
 const loopTitle = ({ limit }: RailLoop) =>
-  limit ? "Passes counted since the last fresh budget; one below the limit, the next rejection opens an Escalation" : "Rejecting here sends the Run back";
+  limit ? "Times this Step sent the work back since the last fresh budget; one below the limit, the next one opens an Escalation" : "Rejecting here sends the Run back";
 
 function onKey(e: KeyboardEvent) {
   const by = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;

@@ -35,13 +35,13 @@ export interface RailItem {
 }
 
 /**
- * A Step's loop: the Step it goes back to, and the passes the engine counted since the last fresh budget against its
+ * A Step's loop: the Step it goes back to, and the times it sent the work back since the last fresh budget against its
  * limit ("↩ Developer 2 / 3"). A Gate's loop is the human's rejection, which no limit caps.
  */
 export interface RailLoop {
   to: string;
   /** `near` when the next rejection opens an Escalation, `spent` once the Step escalated. */
-  limit: { counted: number; max: number; state: "ok" | "near" | "spent" } | null;
+  limit: { rejections: number; max: number; state: "ok" | "near" | "spent" } | null;
 }
 
 const titleCase = (s: string) => s.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
@@ -142,9 +142,9 @@ function loopOf(run: RunDetail, step: Step): RailLoop | null {
   const target = step.onReject ? run.steps.find((s) => s.id === step.onReject) : undefined;
   if (!target) return null;
   if (step.type === "gate") return { to: stepLabel(target), limit: null };
-  const { counted, maxAttempts: max } = step;
-  const state = step.status === "failed" && counted >= max ? "spent" : counted + 1 >= max ? "near" : "ok";
-  return { to: stepLabel(target), limit: { counted, max, state } };
+  const { rejections, maxAttempts: max } = step;
+  const state = step.status === "failed" && rejections >= max ? "spent" : rejections + 1 >= max ? "near" : "ok";
+  return { to: stepLabel(target), limit: { rejections, max, state } };
 }
 
 /** Where the human lands when the URL names no Step: the Step that waits for them, else the one running, else the last one that finished, else the first. */
