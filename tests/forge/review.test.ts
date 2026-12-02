@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -260,6 +261,9 @@ describe("a Review asking for changes", () => {
 
     const again = await forge.getRun(run.id);
     expect(again.gates.map((g) => [g.kind, g.decision])).toEqual([["escalation", "retry"], ["final", null]]);
+    // The retried round still starts from the last one: the Escalation is about findings that stay unfixed (cr-01).
+    expect(reviewers()[3]!.prompt).toContain("follow-up round");
+    expect(reviewers()[3]!.prompt).toContain(again.reviews[2]!.commit!);
   });
 });
 
@@ -585,6 +589,26 @@ describe("duo review", () => {
     expect(run.gates).toMatchObject([{ kind: "final", decision: null }]);
   });
 
+  it("gives a follow-up round's Reviewers and Consolidator the previous Consolidator's Review and its commit (cr-01)", async () => {
+    const { project: p } = await project();
+    claude.use(claudeScript(review("changes requested", "Summary: A wants more.\n\nFindings:\n- A only."), [consolidated("changes requested", "Summary: Confirmed.\n\nFindings:\n- fix.txt:1 - the real problem."), consolidated("pass")]));
+    reviewerBAnswers(review("pass", "Summary: B passes it."));
+
+    const run = await bugfix(p, { review: "duo" });
+
+    const commit = run.reviews.find((r) => r.final)!.commit!;
+    expect(commit).toMatch(/^[0-9a-f]{40}$/);
+    const followUps = [reviewers()[1]!, codex.steps.filter(isReviewer)[1]!, consolidators()[1]!];
+    for (const step of followUps) {
+      expect(step.prompt).toContain("follow-up round");
+      expect(step.prompt).toContain(`git diff ${commit}..HEAD`);
+      expect(step.prompt).toContain("the real problem.");
+    }
+    // The previous round's Review is the Consolidator's, not Reviewer A's (which the Consolidator reads only as this round's).
+    for (const step of followUps.slice(0, 2)) expect(step.prompt).not.toContain("A only.");
+    for (const step of [reviewers()[0]!, codex.steps.filter(isReviewer)[0]!, consolidators()[0]!]) expect(step.prompt).not.toContain("follow-up round");
+  });
+
   it("asks the Consolidator again when its Review has no usable verdict, or a disagreement without a recommendation", async () => {
     const { project: p } = await project();
     claude.use(claudeScript(review("pass"), ["No verdict here.", consolidated("disagreement"), consolidated("pass")]));
@@ -663,6 +687,17 @@ describe("duo review", () => {
       expect(consolidators()).toHaveLength(2);
       expect(after.gates.map((g) => [g.kind, g.decision])).toEqual([["review", "reject"], ["final", null]]);
       expect(after.gates[0]!.feedback).toBe("Put the double jump behind the flag.");
+    });
+
+    it("reviews the rework in full after the human's decision at the review Gate (cr-01)", async () => {
+      const run = await disagreed();
+
+      await forge.decideGate({ gateId: open(run)!.id, action: "reject", feedback: "Put the double jump behind the flag." });
+      await forge.whenIdle();
+
+      expect(reviewers()).toHaveLength(2);
+      expect(reviewers()[1]!.prompt).not.toContain("follow-up round");
+      expect(consolidators()[1]!.prompt).not.toContain("follow-up round");
     });
 
     it("stops the Run when the human abandons it", async () => {
@@ -834,6 +869,71 @@ describe("duo review", () => {
 
     const runnerOf = (name: string) => run.attempts.find((a) => a.step === name)!.runner;
     expect([runnerOf("reviewer-a"), runnerOf("reviewer-b"), runnerOf("consolidator")]).toEqual(["claude", "codex", "claude"]);
+  });
+});
+
+describe("a follow-up round of a Review (cr-01)", () => {
+  const asked = review("changes requested", "Summary: No test.\n\nFindings:\n- fix.txt:1 - the reproducing test is missing.\n\nDoubts: None.");
+  const headOf = (cwd: string) => execFileSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).trim();
+
+  it("records with each Review the commit it read", async () => {
+    const { project: p } = await project();
+    claude.use(script([asked, review("pass")]));
+
+    const run = await bugfix(p);
+
+    const [first, second] = run.reviews;
+    expect(first!.commit).toMatch(/^[0-9a-f]{40}$/);
+    expect(second!.commit).toBe(headOf(run.worktreePath!));
+    expect(first!.commit).not.toBe(second!.commit);
+  });
+
+  it("gives the Reviewer the previous round's Review and its commit, and the diff since; the first round gets none", async () => {
+    const { project: p } = await project();
+    claude.use(script([asked, review("pass")]));
+
+    const run = await bugfix(p);
+
+    const [first, second] = reviewers();
+    const commit = run.reviews[0]!.commit!;
+    expect(first!.prompt).not.toContain("follow-up round");
+    expect(second!.prompt).toContain("follow-up round");
+    expect(second!.prompt).toContain(commit);
+    expect(second!.prompt).toContain(`git diff ${commit}..HEAD`);
+    expect(second!.prompt).toContain("the reproducing test is missing.");
+    expect(second!.prompt).toMatch(/fixed, not fixed, or fixed but broke something/);
+  });
+
+  it("starts each Iteration with a full round", async () => {
+    const { project: p } = await project();
+    claude.use(script([asked, review("pass")]));
+    const first = await bugfix(p);
+
+    await forge.decideGate({ gateId: first.gates.find((g) => !g.decidedAt)!.id, action: "reject", feedback: "Also cover the wall jump." });
+    await forge.whenIdle();
+
+    expect(reviewers()).toHaveLength(3);
+    expect(reviewers()[2]!.prompt).not.toContain("follow-up round");
+  });
+
+  it("reviews as before after a round that recorded no commit (a Run started before this change)", async () => {
+    const { project: p } = await project();
+    let developer = 0;
+    claude.use(async (step) => {
+      if (!isReviewer(step)) {
+        // The Developer's rework: the first round looks as if an older Forgequor had recorded it.
+        if (++developer === 2) await pool.query("UPDATE reviews SET commit_sha = NULL");
+        writeFileSync(join(step.cwd, "fix.txt"), `fix ${developer}\n`);
+        writeFileSync(join(step.cwd, ".forgequor", "review-brief.md"), "What the Developer did.\n");
+        return;
+      }
+      return { status: "succeeded", summary: reviewers().length === 1 ? asked : review("pass") };
+    });
+
+    await bugfix(p);
+
+    expect(reviewers()).toHaveLength(2);
+    expect(reviewers()[1]!.prompt).not.toContain("follow-up round");
   });
 });
 

@@ -292,6 +292,8 @@ export interface Review {
   body: string;
   /** The Review the Run acts on, as opposed to one that only went into it. */
   final: boolean;
+  /** The commit it read (the branch head when its round started); null for a Review recorded before Reviews kept it. */
+  commit: string | null;
   createdAt: Date;
 }
 

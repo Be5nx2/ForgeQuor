@@ -28,6 +28,8 @@ export interface NewReview {
   verdict: ReviewVerdict;
   body: string;
   final: boolean;
+  /** The commit it read: the branch head when its round started. */
+  commit: string;
 }
 
 /** The Run's own records, and the only way a Workflow reads or writes them: no Workflow holds the database pool. */
@@ -69,6 +71,12 @@ export interface RunRecords {
   recordReview(review: NewReview): Promise<void>;
   /** The Review the Run last acted on, or null when it had none: the Review Brief summarises it. */
   finalReview(): Promise<Review | null>;
+  /**
+   * The final Review of the round before `attempt` of the review Step `stepId`, which a follow-up round starts from. Null
+   * for the first round of an Iteration, the first after the human decided the Step's review Gate, and after a Review that
+   * recorded no commit (a Run started before Reviews kept it), so those rounds are full Reviews.
+   */
+  previousRound(stepId: string, attempt: number): Promise<Review | null>;
   /** Forgets the Check results of a Developer attempt, such as those an interrupted run of the Checks left. */
   clearChecks(attempt: number): Promise<void>;
   /** Records the outcome of every Check of a Developer attempt. */
@@ -94,6 +102,7 @@ export function toReview(r: Record<string, any>): Review {
     verdict: r.verdict,
     body: r.body,
     final: r.final,
+    commit: r.commit_sha ?? null,
     createdAt: r.created_at,
   };
 }
@@ -203,15 +212,24 @@ export function createRunRecords(pool: pg.Pool, runId: number, iteration: number
     },
     async recordReview(r) {
       await pool.query(
-        `INSERT INTO reviews (run_id, iteration, step_id, attempt, author, verdict, body, final) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        `INSERT INTO reviews (run_id, iteration, step_id, attempt, author, verdict, body, final, commit_sha) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          ON CONFLICT (run_id, iteration, step_id, attempt, author)
-         DO UPDATE SET verdict = EXCLUDED.verdict, body = EXCLUDED.body, final = EXCLUDED.final, created_at = now()`,
-        [runId, iteration, r.stepId, r.attempt, r.author, r.verdict, r.body, r.final],
+         DO UPDATE SET verdict = EXCLUDED.verdict, body = EXCLUDED.body, final = EXCLUDED.final, commit_sha = EXCLUDED.commit_sha, created_at = now()`,
+        [runId, iteration, r.stepId, r.attempt, r.author, r.verdict, r.body, r.final, r.commit],
       );
     },
     async finalReview() {
       const { rows } = await pool.query("SELECT * FROM reviews WHERE run_id = $1 AND final ORDER BY id DESC LIMIT 1", [runId]);
       return rows[0] ? toReview(rows[0]) : null;
+    },
+    async previousRound(stepId, attempt) {
+      const { rows } = await pool.query(
+        `SELECT * FROM reviews WHERE run_id = $1 AND iteration = $2 AND step_id = $3 AND final AND attempt < $4
+           AND created_at > COALESCE((SELECT max(decided_at) FROM gates WHERE run_id = $1 AND iteration = $2 AND step = $3 AND kind = 'review'), '-infinity')
+         ORDER BY attempt DESC, id DESC LIMIT 1`,
+        [runId, iteration, stepId, attempt],
+      );
+      return rows[0]?.commit_sha ? toReview(rows[0]) : null;
     },
     async clearChecks(attempt) {
       await pool.query("DELETE FROM check_results WHERE run_id = $1 AND iteration = $2 AND attempt = $3", [runId, iteration, attempt]);
