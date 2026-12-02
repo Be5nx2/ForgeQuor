@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RunDetail } from "../../web/src/api.js";
-import { defaultSelection, itemsUnder, neighbour, orchestratorDeciding, railOf, remarksOf, resolveSelection, runnerLabel, stepLabel, stepViewOf } from "../../web/src/runDetail.js";
+import { defaultSelection, itemsUnder, tabStatus, neighbour, orchestratorDeciding, railOf, remarksOf, resolveSelection, runnerLabel, stepLabel, stepViewOf } from "../../web/src/runDetail.js";
 
 type Step = RunDetail["steps"][number];
 const step = (id: string, type: Step["type"], detail: string | null, status: Step["status"], extra: Partial<Step> = {}): Step => ({
@@ -205,7 +205,7 @@ describe("stepViewOf", () => {
     const r = run({ reviews: [review("reviewer-a", "x"), review("reviewer-b", "y")] });
     const v = stepViewOf(r, "review/reviewer-b")!;
     expect(v.attempts.map((a) => a.step)).toEqual(["reviewer-b"]);
-    expect(v.reviews.map((x) => x.author)).toEqual(["reviewer-b"]);
+    expect(v.tabs.flatMap((t) => t.rows.map((x) => x.review?.author))).toEqual(["reviewer-b"]);
     expect(v.remarks).toBeNull();
   });
 
@@ -271,5 +271,128 @@ Recommendation: send back for the first one only.`;
       review("reviewer-a", "Findings:\n- new.ts:2 - new", { final: true, attempt: 2 }),
     ])!;
     expect(table.remarks.map((r) => r.where)).toEqual(["new.ts:2"]);
+  });
+});
+
+describe("attempt tabs", () => {
+  let ids = 0;
+  const at = (hhmm: string) => `2026-12-01T${hhmm}:00.000Z`;
+  /** An attempt of `stepId` by `name`, numbered `n` in Iteration `it`, from `start` to `end` (HH:MM). */
+  const row = (stepId: string, name: string, it: number, n: number, start: string, end: string | null, extra: Partial<RunDetail["attempts"][number]> = {}) =>
+    ({ ...attempt(stepId, name, "claude"), id: ++ids, iteration: it, attempt: n, startedAt: at(start), endedAt: end && at(end), ...extra }) as RunDetail["attempts"][number];
+  const decided = (stepId: string, kind: RunDetail["gates"][number]["kind"], opened: string, decision: RunDetail["gates"][number]["decision"], extra: Partial<RunDetail["gates"][number]> = {}) =>
+    ({ ...gate(stepId, kind), id: ++ids, openedAt: at(opened), decidedAt: at(opened), decision, ...extra }) as RunDetail["gates"][number];
+  const check = (n: number, exitStatus: number, ran: string) => ({ id: ++ids, iteration: 1, attempt: n, command: "test", exitStatus, output: "out", ranAt: at(ran) });
+  const tabsOf = (r: RunDetail, key: string) => stepViewOf(r, key)!.tabs;
+
+  const architect = () => step("architect", "agent", "architect", "done");
+  const developer = () => step("dev", "agent", "developer", "done");
+
+  it("gives one tab per attempt, the latest first, labelled with its Iteration and attempt", () => {
+    const r = run({ steps: [developer()], attempts: [row("dev", "developer", 1, 1, "10:00", "10:10"), row("dev", "developer", 2, 1, "11:00", "11:10"), row("dev", "developer", 2, 2, "12:00", null, { status: "running" })] });
+    expect(tabsOf(r, "dev").map((t) => [t.label, t.status])).toEqual([
+      ["Iteration 2 · attempt 2", "running"],
+      ["Iteration 2 · attempt 1", "succeeded"],
+      ["Iteration 1 · attempt 1", "succeeded"],
+    ]);
+  });
+
+  it("keeps apart attempts that share a number outside a Review, as Runs from before refused attempts were numbered do", () => {
+    const r = run({ steps: [architect()], attempts: [row("architect", "architect", 1, 1, "10:00", "10:10"), row("architect", "architect", 1, 1, "10:20", "10:30")] });
+    expect(tabsOf(r, "architect").map((t) => t.rows.length)).toEqual([1, 1]);
+  });
+
+  it("groups one round of a duo Review in one tab, each Reviewer with its Review, a re-asked verdict in its round", () => {
+    const r = run({
+      steps: [step("review", "review", null, "done")],
+      attempts: [
+        row("review", "reviewer-a", 1, 1, "10:00", "10:05"),
+        row("review", "reviewer-b", 1, 1, "10:00", "10:04"),
+        row("review", "consolidator", 1, 1, "10:05", "10:06", { status: "refused", error: "No verdict." }),
+        row("review", "consolidator", 1, 1, "10:06", "10:08"),
+        row("review", "reviewer-a", 1, 2, "11:00", "11:05"),
+      ],
+      reviews: [
+        review("reviewer-a", "A1", { verdict: "changes requested" }),
+        review("reviewer-b", "B1", { verdict: "pass" }),
+        review("consolidator", "C1", { final: true }),
+        review("reviewer-a", "A2", { attempt: 2, verdict: "pass" }),
+      ],
+    });
+    const [second, first] = tabsOf(r, "review");
+    expect(first!.label).toBe("Iteration 1 · attempt 1");
+    expect(first!.status).toBe("succeeded");
+    expect(first!.rows.map((x) => [x.attempt.step, x.attempt.status, x.review?.body ?? null])).toEqual([
+      ["reviewer-a", "succeeded", "A1"],
+      ["reviewer-b", "succeeded", "B1"],
+      ["consolidator", "refused", null],
+      ["consolidator", "succeeded", "C1"],
+    ]);
+    expect(second!.rows.map((x) => x.review?.body)).toEqual(["A2"]);
+    // A round is told by its final verdict, not by its Agents having run; one without a final Review yet by its attempts.
+    expect(tabStatus(first!).label).toBe("Changes requested");
+    expect(tabStatus(second!).label).toBe("Succeeded");
+    expect(tabsOf(r, "review/reviewer-b").map((t) => t.rows.map((x) => x.attempt.step))).toEqual([["reviewer-b"]]);
+  });
+
+  it("puts the Step's Escalation, with the human's Feedback, after the attempt it followed, and out of the Gate list", () => {
+    const escalation = decided("architect", "escalation", "10:10", "retry", { feedback: "Write no ADR." });
+    const r = run({ steps: [architect()], gates: [escalation], attempts: [row("architect", "architect", 1, 1, "10:00", "10:10", { status: "refused" }), row("architect", "architect", 1, 2, "10:15", "10:30")] });
+    const [latest, refused] = tabsOf(r, "architect");
+    expect(refused!.followUps).toEqual([{ kind: "gate", gate: escalation }]);
+    expect(latest!.followUps).toEqual([]);
+    expect(stepViewOf(r, "architect")!.gates).toEqual([]);
+  });
+
+  it("says why the Developer went again: the failed Check, the Review that asked for changes, the Feedback at the Gate", () => {
+    const failed = check(1, 1, "10:31");
+    const escalated = decided("checks", "escalation", "10:32", "retry");
+    const changes = review("consolidator", "Fix it", { final: true, createdAt: at("10:50") });
+    const sentBack = decided("review", "escalation", "10:51", "retry", { feedback: "Fix the three findings." });
+    const r = run({
+      steps: [developer(), step("checks", "checks", null, "done"), step("review", "review", null, "done")],
+      attempts: [row("dev", "developer", 1, 1, "10:00", "10:30"), row("dev", "developer", 1, 2, "11:00", "11:20")],
+      checks: [failed, check(1, 0, "10:40")],
+      reviews: [review("reviewer-a", "only an opinion", { createdAt: at("10:45") }), changes, review("consolidator", "Still wrong", { final: true, attempt: 2, createdAt: at("11:30") })],
+      gates: [escalated, sentBack],
+    } as Partial<RunDetail>);
+    const [latest, first] = tabsOf(r, "dev");
+    expect(first!.followUps).toEqual([
+      { kind: "check", check: failed },
+      { kind: "gate", gate: escalated },
+      { kind: "review", review: changes },
+      { kind: "gate", gate: sentBack },
+    ]);
+    // Nothing has sent the latest attempt back yet.
+    expect(latest!.followUps).toEqual([]);
+  });
+
+  it("names the Asset an Artist attempt drew, and shows its rejection after it", () => {
+    const judged = decided("asset-gate", "asset", "10:20", "reject", {
+      verdicts: [
+        { assetId: 1, verdict: "approve", feedback: null },
+        { assetId: 2, verdict: "reject", feedback: "Only 3 fireballs." },
+      ],
+    });
+    const r = run({
+      steps: [step("artist", "artist", null, "done"), step("asset-gate", "gate", "asset", "done")],
+      assets: [{ id: 1, name: "Bar" }, { id: 2, name: "Icon" }],
+      gates: [judged],
+      attempts: [row("artist", "artist", 1, 1, "10:00", "10:05", { assetId: 1 }), row("artist", "artist", 1, 1, "10:05", "10:10", { assetId: 2 }), row("artist", "artist", 2, 1, "10:30", "10:35", { assetId: 2 })],
+    } as unknown as Partial<RunDetail>);
+    const tabs = tabsOf(r, "artist");
+    expect(tabs.map((t) => t.label)).toEqual(["Iteration 2 · attempt 1 · Icon", "Iteration 1 · attempt 1 · Icon", "Iteration 1 · attempt 1 · Bar"]);
+    expect(tabs[1]!.followUps).toEqual([{ kind: "verdict", gate: judged, verdict: judged.verdicts[1] }]);
+    expect(tabs[2]!.followUps).toEqual([]);
+  });
+
+  it("finds the Artist's attempts, which are recorded without their Step", () => {
+    const r = run({ steps: [step("artist", "artist", null, "done")], attempts: [row("artist", "artist", 1, 1, "10:00", "10:05", { stepId: null })] });
+    expect(tabsOf(r, "artist")).toHaveLength(1);
+  });
+
+  it("leaves out the Orchestrator's calls, which decide for the Step but are not its attempts", () => {
+    const r = run({ steps: [developer()], attempts: [row("dev", "developer", 1, 1, "10:00", "10:10"), row("dev", "orchestrator", 1, 7, "10:10", "10:11")] });
+    expect(tabsOf(r, "dev").map((t) => t.rows.map((x) => x.attempt.step))).toEqual([["developer"]]);
   });
 });
