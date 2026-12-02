@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { StepRun, StepTypeModule } from "./engine.js";
+import { headOf } from "./deliverables.js";
 import { requireSeat, type SeatName } from "./seats.js";
 import { specOf } from "./spec.js";
 import { runAgentStep } from "./step.js";
@@ -109,6 +110,34 @@ export interface ReviewerPromptInput {
   summary?: string | null;
   /** The spec the human approved, when the Run had one: what the change is then reviewed against, instead of the summary. */
   spec?: { path: string; content: string } | null;
+  /** The previous round's final Review, when this round is a follow-up round. */
+  previous?: Review | null;
+}
+
+/** How a Reviewer of a follow-up round checks the previous round's findings. */
+const REVIEWER_CHECKS = "First, check each of its findings against the code as it is now";
+/** How the Consolidator of a follow-up round settles them, from what each Reviewer said of them. */
+const CONSOLIDATOR_CHECKS =
+  "First, settle each of its findings: each Reviewer gave its status; check it against the code, and keep a finding open when a Reviewer says it is not fixed and you confirm it";
+
+/**
+ * What a follow-up round is given and told: the previous round's final Review, the commit it read, and to check its
+ * findings (as `check` says) before it reads in full what changed since. Empty for a full round.
+ */
+function followUpRound(previous: Review | null | undefined, check: string): string {
+  if (!previous?.commit) return "";
+  const since = previous.commit;
+  return `
+
+This is a follow-up round: the previous round of this Review gave the verdict "${previous.verdict}", and the Developer has worked on the change since. That round read commit ${since}, and the Run acted on this Review of it:
+
+--- Previous round's Review, verdict: ${previous.verdict} ---
+
+${previous.body}
+
+--- End of the previous round's Review ---
+
+${check}. In this round your Review has one more section than the format above, right after the Summary: "Earlier findings:", one line per finding of that Review, saying fixed, not fixed, or fixed but broke something (and what). Then review in full what changed since that commit: run \`git log ${since}..HEAD --oneline\` and \`git diff ${since}..HEAD\`. The rest of the change was read by the previous round.`;
 }
 
 /** What a Review of a Run that was grilled is also read against: the approved spec when there is one, else the confirmed summary. */
@@ -120,7 +149,7 @@ const reviewedAgainst = ({ spec, summary }: { spec?: { path: string; content: st
       : "";
 
 /** The Reviewer's prompt: the task, the human's Feedback, the change to read and, on a retry, what was wrong with the last Review. */
-export function reviewerPrompt({ task, baseBranch, notePath, feedbacks, problem, summary, spec }: ReviewerPromptInput): string {
+export function reviewerPrompt({ task, baseBranch, notePath, feedbacks, problem, summary, spec, previous }: ReviewerPromptInput): string {
   const base = `origin/${baseBranch}`;
   let prompt = `Review the change on this Run's branch.
 
@@ -134,7 +163,7 @@ ${task}`;
   }
   prompt += `
 
-The change is everything since the branch the Run started from (\`${base}\`): run \`git log ${base}..HEAD --oneline\` and \`git diff ${base}...HEAD\`. Read the files it touches in full where the diff is not enough. Read the repository's own instructions and coding standards to know what the Project expects.
+The change is everything since the branch the Run started from (\`${base}\`): run \`git log ${base}..HEAD --oneline\` and \`git diff ${base}...HEAD\`. Read the files it touches in full where the diff is not enough. Read the repository's own instructions and coding standards to know what the Project expects.${followUpRound(previous, REVIEWER_CHECKS)}
 
 Give your Review as your final message, in the fixed format, ending with the verdict line (you may also write it to ${notePath}).`;
   if (problem) prompt += `\n\nYour previous try could not be used: ${problem}`;
@@ -185,10 +214,12 @@ export interface ConsolidatorPromptInput {
   problem?: string;
   summary?: string | null;
   spec?: { path: string; content: string } | null;
+  /** The previous round's final Review, when this round is a follow-up round. */
+  previous?: Review | null;
 }
 
 /** The Consolidator's prompt: the task, the human's Feedback, both Reviews and the change to check them against. */
-export function consolidatorPrompt({ task, baseBranch, notePath, reviews, feedbacks, problem, summary, spec }: ConsolidatorPromptInput): string {
+export function consolidatorPrompt({ task, baseBranch, notePath, reviews, feedbacks, problem, summary, spec, previous }: ConsolidatorPromptInput): string {
   const base = `origin/${baseBranch}`;
   let prompt = `Consolidate the Reviews of the change on this Run's branch into one.
 
@@ -204,7 +235,7 @@ ${task}`;
 
 --- End of the Reviews ---
 
-The change is everything since the branch the Run started from (\`${base}\`): run \`git log ${base}..HEAD --oneline\` and \`git diff ${base}...HEAD\`. Read the files it touches in full where the diff is not enough, and check each remark above against them.
+The change is everything since the branch the Run started from (\`${base}\`): run \`git log ${base}..HEAD --oneline\` and \`git diff ${base}...HEAD\`. Read the files it touches in full where the diff is not enough, and check each remark above against them.${followUpRound(previous, CONSOLIDATOR_CHECKS)}
 
 Give the one Review as your final message, in the fixed format, ending with the verdict line (you may also write it to ${notePath}).`;
   if (problem) prompt += `\n\nYour previous try could not be used: ${problem}`;
@@ -271,7 +302,7 @@ interface ReviewingSpec extends ReviewerSeat {
   /** Who failed, when it fails; by default "The" and its name capitalised. */
   title?: string;
   instructions: string;
-  prompt(input: { feedbacks: string[]; problem?: string }): string;
+  prompt(input: { feedbacks: string[]; problem?: string; previous: Review | null }): string;
   parse(text: string): ParsedReview;
 }
 
@@ -285,6 +316,9 @@ async function runReviewing({ ctx, step, state }: StepRun, spec: ReviewingSpec):
   if (!seat) return { stop: true };
   const attempt = state.attempts + 1;
   const feedbacks = await ctx.records.earlierFeedbacks();
+  // A read-only round: the head it starts at is the commit its Review read.
+  const commit = await headOf(ctx.worktreePath);
+  const previous = await ctx.records.previousRound(step.id, attempt);
   let problem: string | undefined;
   for (let tries = 1; tries <= 1 + EXTRA_VERDICT_TRIES; tries++) {
     rmSync(join(ctx.worktreePath, spec.notePath), { force: true });
@@ -294,7 +328,7 @@ async function runReviewing({ ctx, step, state }: StepRun, spec: ReviewingSpec):
       stepId: step.id,
       attempt,
       instructions: spec.instructions,
-      prompt: spec.prompt({ feedbacks, problem }),
+      prompt: spec.prompt({ feedbacks, problem, previous }),
       readonly: step.readonly,
     });
     if (!result) return { stop: true };
@@ -305,7 +339,7 @@ async function runReviewing({ ctx, step, state }: StepRun, spec: ReviewingSpec):
       continue;
     }
     writeNote(ctx.worktreePath, spec.notePath, `${parsed.body}\n\nVerdict: ${parsed.verdict}`);
-    await ctx.records.recordReview({ stepId: step.id, attempt, author: spec.name, verdict: parsed.verdict, body: parsed.body, final: spec.final });
+    await ctx.records.recordReview({ stepId: step.id, attempt, author: spec.name, verdict: parsed.verdict, body: parsed.body, final: spec.final, commit });
     ctx.changed();
     return parsed;
   }
@@ -323,8 +357,8 @@ export async function runReviewer(run: StepRun, seat: ReviewerSeat & { noun?: st
     noun: seat.noun ?? "Reviewer",
     title: reviewerLabel(seat.name),
     instructions: reviewerInstructions(seat.notePath),
-    prompt: ({ feedbacks, problem }) =>
-      reviewerPrompt({ task: ctx.run.task, baseBranch: ctx.baseBranch, notePath: seat.notePath, feedbacks, problem, summary, spec }),
+    prompt: ({ feedbacks, problem, previous }) =>
+      reviewerPrompt({ task: ctx.run.task, baseBranch: ctx.baseBranch, notePath: seat.notePath, feedbacks, problem, summary, spec, previous }),
     parse: parseReview,
   });
 }
@@ -341,8 +375,8 @@ export async function runConsolidator(run: StepRun, reviews: ReviewInput[]): Pro
     final: true,
     noun: "Consolidator",
     instructions: consolidatorInstructions(CONSOLIDATED_NOTE),
-    prompt: ({ feedbacks, problem }) =>
-      consolidatorPrompt({ task: ctx.run.task, baseBranch: ctx.baseBranch, notePath: CONSOLIDATED_NOTE, reviews, feedbacks, problem, summary, spec }),
+    prompt: ({ feedbacks, problem, previous }) =>
+      consolidatorPrompt({ task: ctx.run.task, baseBranch: ctx.baseBranch, notePath: CONSOLIDATED_NOTE, reviews, feedbacks, problem, summary, spec, previous }),
     parse: parseConsolidation,
   });
   if ("stop" in reviewed || reviewed.verdict !== "disagreement") return reviewed;
