@@ -320,6 +320,8 @@ export interface RunNote extends RunNoteInfo {
 }
 
 export interface RunDetail extends Run {
+  /** How many commits the Run's branch has beyond its base: what the human can try in the Project's own checkout. */
+  commits: number;
   /** The Run's Steps in Workflow order, as they stand in its current Iteration. */
   steps: StepState[];
   /** The Asset Requests of an `assets` Run and where each stands; empty for other Workflows. */
