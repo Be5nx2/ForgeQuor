@@ -317,6 +317,9 @@ describe("the Architect", () => {
     expect(stepsOf(run).at(-1)).toBe("final:running");
     expect(developers().at(-1)!.prompt).toContain("Second plan.");
     expect(developers().at(-1)!.prompt).not.toContain("Module: jump.");
+    // Gone back to, the Architect takes the next number; the Developer, escalated before any attempt, starts at 1.
+    expect(run.attempts.filter((a) => a.step === "architect").map((a) => [a.attempt, a.status])).toEqual([[1, "succeeded"], [2, "succeeded"]]);
+    expect(run.attempts.filter((a) => a.step === "developer").map((a) => a.attempt)).toEqual([1]);
   });
 
   it("keeps the plan for the Developer when the final Gate sends the work back", async () => {

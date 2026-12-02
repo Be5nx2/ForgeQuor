@@ -76,9 +76,12 @@ async function dropProduced(db: Db, runId: number, iteration: number, replayed: 
 
 /**
  * The highest attempt number recorded for a Step in the Iteration: a pass that stopped at an Escalation was recorded but
- * not counted as finished, and the redo must not take its number again.
+ * not counted as finished, and the redo must not take its number again. A SQL fragment that only works inside an UPDATE
+ * of `step_states` (it reads the row being updated).
  */
-const RECORDED = "COALESCE((SELECT max(a.attempt) FROM step_attempts a WHERE a.run_id = step_states.run_id AND a.iteration = step_states.iteration AND a.step_id = step_states.step), 0)";
+const RECORDED =
+  // The Orchestrator's calls carry the Step they decide for, but are numbered across the whole Run: they are not the Step's.
+  "COALESCE((SELECT max(a.attempt) FROM step_attempts a WHERE a.run_id = step_states.run_id AND a.iteration = step_states.iteration AND a.step_id = step_states.step AND a.step <> 'orchestrator'), 0)";
 
 /**
  * Puts Steps back to waiting at the human's word (an Escalation's retry or go back): they replay with a fresh attempt
