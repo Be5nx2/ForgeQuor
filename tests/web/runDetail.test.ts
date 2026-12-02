@@ -152,10 +152,17 @@ describe("railOf, as \"What will happen\" reads", () => {
     const loops = Object.fromEntries(railOf(feature()).filter((r) => r.loop).map((r) => [r.key, r.loop]));
     expect(loops).toEqual({
       "asset-gate": { to: "Artist", limit: null },
-      checks: { to: "Developer", limit: { counted: 5, max: 3 } },
-      review: { to: "Developer", limit: { counted: 3, max: 3 } },
+      checks: { to: "Developer", limit: { counted: 5, max: 3, state: "near" } },
+      review: { to: "Developer", limit: { counted: 3, max: 3, state: "near" } },
       final: { to: "Developer", limit: null },
     });
+  });
+
+  it("says a loop is spent only when its Step escalated, near when the next rejection would escalate", () => {
+    const limitOf = (over: Partial<Step>) => railOf(run({ steps: [step("dev", "agent", "developer", "done"), step("checks", "checks", null, "done", { onReject: "dev", ...over })] }))[1]!.loop!.limit;
+    expect(limitOf({ counted: 1 })!.state).toBe("ok");
+    expect(limitOf({ counted: 2 })!.state).toBe("near");
+    expect(limitOf({ counted: 3, status: "failed" })!.state).toBe("spent");
   });
 
   it("gives each Step its live state, the Runner of one that has not run yet from the Run's seats", () => {

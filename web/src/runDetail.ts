@@ -40,7 +40,8 @@ export interface RailItem {
  */
 export interface RailLoop {
   to: string;
-  limit: { counted: number; max: number } | null;
+  /** `near` when the next rejection opens an Escalation, `spent` once the Step escalated. */
+  limit: { counted: number; max: number; state: "ok" | "near" | "spent" } | null;
 }
 
 const titleCase = (s: string) => s.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
@@ -140,7 +141,10 @@ export function railOf(run: RunDetail): RailItem[] {
 function loopOf(run: RunDetail, step: Step): RailLoop | null {
   const target = step.onReject ? run.steps.find((s) => s.id === step.onReject) : undefined;
   if (!target) return null;
-  return { to: stepLabel(target), limit: step.type === "gate" ? null : { counted: step.counted, max: step.maxAttempts } };
+  if (step.type === "gate") return { to: stepLabel(target), limit: null };
+  const { counted, maxAttempts: max } = step;
+  const state = step.status === "failed" && counted >= max ? "spent" : counted + 1 >= max ? "near" : "ok";
+  return { to: stepLabel(target), limit: { counted, max, state } };
 }
 
 /** Where the human lands when the URL names no Step: the Step that waits for them, else the one running, else the last one that finished, else the first. */
