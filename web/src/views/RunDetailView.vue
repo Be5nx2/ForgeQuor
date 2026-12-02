@@ -316,7 +316,8 @@ onUnmounted(() => stopFollowing?.());
               <StatusChip :status="attemptStatus(a.status)" />
               <div class="muted">{{ time(a.startedAt) }}<span v-if="a.endedAt"> → {{ time(a.endedAt) }}</span></div>
               <pre v-if="a.error">{{ a.error }}</pre>
-              <template v-else-if="a.summary">
+              <!-- A refused attempt has both: why Forgequor did not keep its work, and what the Agent said it did. -->
+              <template v-if="a.summary">
                 <pre v-if="classifySummary(a.summary).kind === 'json'">{{ indentedIfJson(a.summary) }}</pre>
                 <Markdown v-else :text="a.summary" />
               </template>

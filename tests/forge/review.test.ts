@@ -330,6 +330,7 @@ describe("a read-only Reviewer", () => {
 
     expect(escalation(run)).toMatchObject({ stepId: "review", reason: expect.stringContaining("changed files outside the Run Notes"), evidence: "fix.txt" });
     expect(codeHost.pullRequests).toHaveLength(0);
+    expect(run.attempts.filter((a) => a.stepId === "review").map((a) => [a.status, a.error])).toEqual([["refused", "It changed files outside the Run Notes:\nfix.txt"]]);
   });
 });
 
@@ -596,6 +597,11 @@ describe("duo review", () => {
     expect(consolidators()[2]!.prompt).toContain("Recommendation:");
     expect(run.reviews.filter((r) => r.final)).toHaveLength(1);
     expect(run.gates).toMatchObject([{ kind: "final", decision: null }]);
+    // The tries whose Review could not be used are refused, saying why; the one that gave the Review is kept.
+    const tries = run.attempts.filter((a) => a.step === "consolidator");
+    expect(tries.map((a) => a.status)).toEqual(["refused", "refused", "succeeded"]);
+    expect(tries[0]!.error).toContain("does not end with a verdict line");
+    expect(run.attempts.filter((a) => a.step !== "consolidator" && a.stepId === "review").map((a) => a.status)).toEqual(["succeeded", "succeeded"]);
   });
 
   describe("a disagreement the Consolidator cannot settle", () => {
@@ -744,6 +750,12 @@ describe("duo review", () => {
 
     expect(escalation(run)).toMatchObject({ stepId: "review", reason: expect.stringContaining("changed files outside the Run Notes"), evidence: "fix.txt" });
     expect(codeHost.pullRequests).toHaveLength(0);
+    // Every attempt of the Step is held to account: they ran side by side and cannot be told apart.
+    expect(run.attempts.filter((a) => a.stepId === "review").map((a) => [a.status, a.error])).toEqual([
+      ["refused", "It changed files outside the Run Notes:\nfix.txt"],
+      ["refused", "It changed files outside the Run Notes:\nfix.txt"],
+      ["refused", "It changed files outside the Run Notes:\nfix.txt"],
+    ]);
   });
 
   it("starts the duo again after a restart of Forgequor, keeping one Review per author", async () => {

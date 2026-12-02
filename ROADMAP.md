@@ -14,10 +14,11 @@ Nothing in progress.
 
 From Dogfood Notes #12 to #23 (`docs/dogfood/export_forgequor_2026-12-02_093331.md`, triaged 2026-12-02), all written on Run #23 (Yet-Another-Platformer, fire bar): two Architect Escalations, a Checks Escalation, an Asset Gate rejection and six Review rounds. Run #23 is kept waiting at its final Gate as the example to check these items on (`/runs/23`). The converging Review (Note #19) has its own spec below.
 
-- [ ] `pol-11` **An attempt says how it really ended, under its own number**: a retried Step's next attempt is numbered after the last one, and an attempt whose work Forgequor did not keep reads as refused, not succeeded.
+- [x] `pol-11` **An attempt says how it really ended, under its own number**: a retried Step's next attempt is numbered after the last one, and an attempt whose work Forgequor did not keep reads as refused, not succeeded.
   - Spec: none; Dogfood Notes #14 and #15 (status part)
   - Blocked by: none
   - Acceptance: retrying an Escalation (or going back) starts the next attempt number of that Step in the Iteration, never the one already recorded (Run #23's Architect showed "Iteration 1 · attempt 1" three times); an attempt whose Runner succeeded but whose work Forgequor put back (files it may not change) or sent back as invalid input is recorded and shown as refused, with that reason, instead of succeeded; an attempt whose work was kept stays succeeded even when a later Review asks for changes; existing attempts keep their recorded numbers and status; Forge tests (Retry after an Escalation numbers the next attempt, forbidden files and invalid input give a refused attempt with its reason), front logic tested.
+  - Also refused: a Reviewer or Consolidator try whose Review had no usable verdict (asked again within the same attempt), and every attempt of a read-only Step that changed files outside the Run Notes. Not refused: an Artist attempt sent back by the Asset Checks (its versions already show the failures).
 - [ ] `pol-12` **One tab per attempt, the latest first**: a Step's Output shows each attempt in its own tab instead of one long list.
   - Spec: none; Dogfood Notes #15 and #21
   - Blocked by: `pol-11`

@@ -114,6 +114,20 @@ describe("an Escalation on Autopilot", () => {
     expect(notifier.sent.map((n) => n.message)).toEqual([`Run #${run.id} "${run.title}": approved, waiting for your merge`]);
   });
 
+  it("numbers a retried Step after its own attempts, not after the Orchestrator's calls", async () => {
+    const p = await project();
+    team([retry(), retry(), approve()], { developer: (n) => n === 1, reviewer: (n) => n === 1 });
+
+    const run = await autopilotRun(p);
+
+    expect(run.state).toBe("approved");
+    // The Orchestrator's second call was about the review Step: it must not push the Reviewer's retry to attempt 3.
+    expect(run.attempts.filter((a) => a.step === "reviewer-a").map((a) => [a.attempt, a.status])).toEqual([
+      [1, "failed"],
+      [2, "succeeded"],
+    ]);
+  });
+
   it("is retried with no Feedback at all", async () => {
     const p = await project();
     team([retry(), approve()], { developer: (n) => n === 1 });

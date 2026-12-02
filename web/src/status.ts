@@ -43,6 +43,7 @@ const ATTEMPT: Record<StepAttempt["status"], Status> = {
   succeeded: ok("Succeeded"),
   failed: bad("Failed"),
   quota_exhausted: paused("Quota used up"),
+  refused: bad("Refused"),
 };
 
 const ASSET: Record<AssetStatus, Status> = {

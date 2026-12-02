@@ -173,7 +173,8 @@ export interface StepAttempt {
   effort: string | null;
   /** The Asset an Artist attempt worked on. */
   assetId: number | null;
-  status: "running" | "succeeded" | "failed" | "quota_exhausted";
+  /** `refused`: the Runner succeeded but Forgequor did not keep the work (files put back, invalid input), `error` saying why. */
+  status: "running" | "succeeded" | "failed" | "quota_exhausted" | "refused";
   startedAt: Date;
   endedAt: Date | null;
   summary: string | null;

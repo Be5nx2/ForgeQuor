@@ -228,6 +228,62 @@ describe("the Architect", () => {
     expect(git(run.worktreePath!, "log", "--format=%s", "origin/main..HEAD")).not.toContain("docs(adr)");
   });
 
+  it("records an attempt whose files were put back as refused, and numbers the retry after it", async () => {
+    const p = await project();
+    architecting = (step) => {
+      write(step, PLAN, "# Plan\n");
+      write(step, "src/jump.ts", "export {};\n");
+    };
+    let run = await toArchitect(p);
+    architecting = (step) => write(step, PLAN, "# Plan\n\nSecond try.\n");
+
+    await forge.decideGate({ gateId: open(run).id, action: "retry", feedback: "Only the plan, please." });
+    await forge.whenIdle();
+    run = await forge.getRun(run.id);
+
+    const tries = run.attempts.filter((a) => a.step === "architect").map((a) => [a.attempt, a.status, a.error]);
+    expect(tries).toEqual([
+      [1, "refused", "It changed files it may not change, so they were put back as they were:\nsrc/jump.ts"],
+      [2, "succeeded", null],
+    ]);
+    expect(stepsOf(run)).toContain("architect:done");
+  });
+
+  it("numbers each retry after the last attempt, however many Escalations came before", async () => {
+    const p = await project();
+    architecting = (step) => {
+      write(step, PLAN, "# Plan\n");
+      write(step, "src/jump.ts", "export {};\n");
+    };
+    let run = await toArchitect(p);
+    await forge.decideGate({ gateId: open(run).id, action: "retry" });
+    await forge.whenIdle();
+    run = await forge.getRun(run.id);
+    architecting = (step) => write(step, PLAN, "# Plan\n");
+    await forge.decideGate({ gateId: open(run).id, action: "retry" });
+    await forge.whenIdle();
+    run = await forge.getRun(run.id);
+
+    expect(run.attempts.filter((a) => a.step === "architect").map((a) => [a.attempt, a.status])).toEqual([
+      [1, "refused"],
+      [2, "refused"],
+      [3, "succeeded"],
+    ]);
+  });
+
+  it("records an attempt that gave invalid input as refused, with the reason it was sent back", async () => {
+    const p = await project();
+    let tries = 0;
+    architecting = (step) => write(step, PLAN, ++tries === 1 ? "  \n" : "# Plan\n");
+
+    const run = await toArchitect(p);
+
+    expect(run.attempts.filter((a) => a.step === "architect").map((a) => [a.attempt, a.status, a.error])).toEqual([
+      [1, "refused", `No Implementation Plan was written: ${PLAN} is missing or empty. Write the whole plan there.`],
+      [2, "succeeded", null],
+    ]);
+  });
+
   it("fails like any Agent when its Runner fails", async () => {
     const p = await project();
     architecting = (step) => {
@@ -261,6 +317,9 @@ describe("the Architect", () => {
     expect(stepsOf(run).at(-1)).toBe("final:running");
     expect(developers().at(-1)!.prompt).toContain("Second plan.");
     expect(developers().at(-1)!.prompt).not.toContain("Module: jump.");
+    // Gone back to, the Architect takes the next number; the Developer, escalated before any attempt, starts at 1.
+    expect(run.attempts.filter((a) => a.step === "architect").map((a) => [a.attempt, a.status])).toEqual([[1, "succeeded"], [2, "succeeded"]]);
+    expect(run.attempts.filter((a) => a.step === "developer").map((a) => a.attempt)).toEqual([1]);
   });
 
   it("keeps the plan for the Developer when the final Gate sends the work back", async () => {

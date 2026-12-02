@@ -288,7 +288,8 @@ describe("a Step's condition", () => {
     expect(runner.steps.map((s) => isScribe(s))).toEqual([true, true, false]);
     expect(runner.steps[1]!.prompt).toContain("The produced Asset Requests have no names.");
     expect(r.attempts.map((a) => [a.step, a.attempt, a.status])).toEqual([
-      ["scribe", 1, "succeeded"],
+      // The first produced invalid input: refused, and sent back with the reason.
+      ["scribe", 1, "refused"],
       ["scribe", 2, "succeeded"],
       ["developer", 1, "succeeded"],
     ]);

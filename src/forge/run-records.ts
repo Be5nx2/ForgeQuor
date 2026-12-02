@@ -41,6 +41,11 @@ export interface RunRecords {
   recordUsed(attemptId: number, used: UsedSettings): Promise<void>;
   /** Closes a Step attempt with its result and the Runner's raw events. */
   finishAttempt(attemptId: number, result: StepResult, eventLog: string): Promise<void>;
+  /**
+   * Marks the succeeded attempts numbered `attempt` of a Step as refused, with `reason`: their Runner succeeded but
+   * Forgequor did not keep the work. `agent` narrows it to one Agent of the Step (a duo Review has three).
+   */
+  refuseAttempts(stepId: string, attempt: number, reason: string, agent?: string): Promise<void>;
   /** Whether the Project's setup commands already passed for this Run. */
   setupDone(): Promise<boolean>;
   markSetupDone(): Promise<void>;
@@ -140,6 +145,13 @@ export function createRunRecords(pool: pg.Pool, runId: number, iteration: number
           result.status === "quota_exhausted" ? result.resetsAt : null,
           eventLog,
         ],
+      );
+    },
+    async refuseAttempts(stepId, attempt, reason, agent) {
+      await pool.query(
+        `UPDATE step_attempts SET status = 'refused', error = $5
+         WHERE run_id = $1 AND iteration = $2 AND step_id = $3 AND attempt = $4 AND status = 'succeeded' AND ($6::text IS NULL OR step = $6)`,
+        [runId, iteration, stepId, attempt, reason, agent ?? null],
       );
     },
     async setupDone() {
