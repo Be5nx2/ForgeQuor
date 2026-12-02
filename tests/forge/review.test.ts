@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type pg from "pg";
 import { createForge, type Forge, type ForgeDeps, type Project, type RunDetail } from "../../src/forge/forge.js";
-import { consolidatorInstructions, parseConsolidation, parseReview, recommendationOf, reviewNote, SANDBOXED_TESTS_RULE } from "../../src/forge/review.js";
+import { BLOCKING_RULE, consolidatorInstructions, parseConsolidation, parseReview, recommendationOf, reviewNote, SANDBOXED_TESTS_RULE } from "../../src/forge/review.js";
 import { seatSettingsFromEnv } from "../../src/forge/seats.js";
 import type { StepRequest, StepResult } from "../../src/runner/runner.js";
 import { createTestDatabase } from "../harness/database.js";
@@ -935,6 +935,66 @@ describe("a follow-up round of a Review (cr-01)", () => {
 
     expect(reviewers()).toHaveLength(2);
     expect(reviewers()[1]!.prompt).not.toContain("follow-up round");
+  });
+});
+
+describe("what blocks in a follow-up round (cr-02)", () => {
+  const asked = review("changes requested", "Summary: No test.\n\nFindings:\n- fix.txt:1 - the reproducing test is missing.\n\nDoubts: None.");
+
+  it("gives the Reviewer and the Consolidator one definition of what blocks, which the Project's guides do not override", async () => {
+    const { project: p } = await project();
+    claude.use(script([review("pass")]));
+    await bugfix(p);
+
+    const instructions = [reviewers()[0]!.instructions, consolidatorInstructions(".forgequor/review.md")];
+    for (const text of instructions) {
+      expect(text).toContain(BLOCKING_RULE);
+      expect(text).toContain("Non-blocking:");
+      expect(text).toContain("Earlier findings:");
+    }
+    for (const fact of ["contradicts the spec, the summary or the human's Feedback", "a crash or a bug on a normal path", "leaves its sandbox", "an earlier finding still not fixed", "do not override"]) {
+      expect(BLOCKING_RULE).toContain(fact);
+    }
+  });
+
+  it("tells a follow-up round to report only blocking defects in code already read, and the rest under Non-blocking", async () => {
+    const { project: p } = await project();
+    claude.use(script([asked, review("pass")]));
+
+    await bugfix(p);
+
+    expect(reviewers()[1]!.prompt).toMatch(/already read[^]*only a blocking defect[^]*Non-blocking/);
+    expect(reviewers()[0]!.prompt).not.toContain("Non-blocking");
+  });
+
+  it("ends the loop on a follow-up round that passes with only Non-blocking remarks, which the Review keeps", async () => {
+    const { project: p } = await project();
+    const passed = review(
+      "pass",
+      "Summary: The test is there now.\n\nEarlier findings:\n- fix.txt:1 - the reproducing test is missing: fixed.\n\nFindings:\n- None.\n\nNon-blocking:\n- docs/README.md - the index lacks a row for the fix.\n\nDoubts: None.",
+    );
+    claude.use(script([asked, passed]));
+
+    const run = await bugfix(p);
+
+    expect(developers()).toHaveLength(2);
+    expect(run.gates).toMatchObject([{ kind: "final", decision: null }]);
+    expect(run.reviews[1]).toMatchObject({ verdict: "pass", body: expect.stringContaining("Non-blocking:\n- docs/README.md") });
+  });
+
+  it("sends the Developer back with an earlier finding that is still not fixed", async () => {
+    const { project: p } = await project();
+    const notFixed = review(
+      "changes requested",
+      "Summary: The test is still missing.\n\nEarlier findings:\n- fix.txt:1 - the reproducing test is missing: not fixed.\n\nFindings:\n- fix.txt:1 - the reproducing test is still missing.\n\nNon-blocking:\n- None.\n\nDoubts: None.",
+    );
+    claude.use(script([asked, notFixed, review("pass")]));
+
+    await bugfix(p);
+
+    expect(developers()).toHaveLength(3);
+    expect(developers()[2]!.prompt).toContain("the reproducing test is missing: not fixed.");
+    expect(developers()[2]!.prompt).toContain("Earlier findings:");
   });
 });
 
