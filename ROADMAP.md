@@ -32,7 +32,7 @@ From Dogfood Notes #12 to #23 (`docs/dogfood/export_forgequor_2026-12-02_093331.
   - Spec: none; Dogfood Notes #16 and #22
   - Blocked by: none
   - Acceptance: while the Artist works, an Asset already drawn reads as drawn (not "waiting for you"), the one being drawn as in progress, the others as waiting for the Artist, and the Step itself as in progress; "waiting for you" appears only once the Asset Gate is open; coming back to the Artist Step after the Asset Gate still shows every Asset's image and its versions, as the Asset Gate does; front logic tested, checked in a browser on Run #23.
-- [ ] `pol-15` **A Conversation shows each answer once**: the human's answers to the Griller no longer appear both in their reply and inside the Griller's next message.
+- [x] `pol-15` **A Conversation shows each answer once**: the human's answers to the Griller no longer appear both in their reply and inside the Griller's next message.
   - Spec: none; Dogfood Note #12
   - Blocked by: none
   - Acceptance: the cause is found first (Run #23's grilling is the example: what the Griller's turn holds, what the reply block shows); each answer of the human shows once, in the Conversation's thread, in order with the Griller's questions; the Griller's own text is shown unchanged when it quotes an answer on purpose; a test reproduces the duplicate before the fix (front logic or Forge, wherever the cause is), checked in a browser.

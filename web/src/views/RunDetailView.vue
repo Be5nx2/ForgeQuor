@@ -324,7 +324,7 @@ onUnmounted(() => stopFollowing?.());
             </button>
           </div>
           <div v-if="shownTab" :id="`tabpanel-${shownTab.key}`" role="tabpanel" :aria-labelledby="`tab-${shownTab.key}`" class="tabpanel">
-            <section v-for="{ attempt: a, review: r } in shownTab.rows" :key="a.id" class="attempt">
+            <section v-for="{ attempt: a, review: r, said } in shownTab.rows" :key="a.id" class="attempt">
               <p class="attempt-head">
                 <strong v-if="view.step.type === 'review'">{{ agentLabel(a.step, run.review === "solo") }}</strong>
                 <StatusChip :status="attemptStatus(a.status)" />
@@ -334,9 +334,9 @@ onUnmounted(() => stopFollowing?.());
               <LiveLog v-if="a.status === 'running'" :lines="liveOf(a.id)" />
               <pre v-if="a.error">{{ a.error }}</pre>
               <!-- A refused attempt has both: why Forgequor did not keep its work, and what the Agent said it did. -->
-              <template v-if="a.summary">
-                <pre v-if="classifySummary(a.summary).kind === 'json'">{{ indentedIfJson(a.summary) }}</pre>
-                <Markdown v-else :text="a.summary" />
+              <template v-if="said">
+                <pre v-if="classifySummary(said).kind === 'json'">{{ indentedIfJson(said) }}</pre>
+                <Markdown v-else :text="said" />
               </template>
               <pre v-else-if="r">{{ r.body }}</pre>
             </section>

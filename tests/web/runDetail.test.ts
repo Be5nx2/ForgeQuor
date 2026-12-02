@@ -402,6 +402,42 @@ describe("attempt tabs", () => {
     expect(tabsOf(r, "review/reviewer-b").map((t) => t.rows.map((x) => x.attempt.step))).toEqual([["reviewer-b"]]);
   });
 
+  it("leaves a Conversation to its thread: each answer and turn shows once, in the chat, not again in the Output", () => {
+    // Run #23's grilling: a round of questions, the human's answers, then a proposed summary.
+    const griller = step("griller", "conversation", "griller", "done");
+    const questions = decided("griller", "conversation", "10:05", "answer", { evidence: "1. Spawn warning?", feedback: "Q1 : yes" });
+    const summary = decided("griller", "conversation", "10:20", "confirm", { evidence: "# Build summary" });
+    const escalation = decided("griller", "escalation", "10:40", "retry");
+    const turn = (author: "agent" | "human", kind: string, created: string) => ({ id: ++ids, stepId: "griller", author, kind, body: "…", answeredBy: null, createdAt: at(created) });
+    const r = run({
+      steps: [griller],
+      gates: [questions, summary, escalation],
+      conversation: [turn("agent", "questions", "10:05"), turn("human", "answer", "10:06"), turn("agent", "summary", "10:20"), turn("human", "confirm", "10:21")],
+      attempts: [
+        row("griller", "griller", 1, 1, "10:00", "10:05", { summary: "This round is the four open questions." }),
+        row("griller", "griller", 1, 2, "10:10", "10:20", { summary: "The four answers: 1. no warning." }),
+        row("griller", "griller", 1, 3, "10:25", "10:30", { status: "refused", summary: "I could not read the spec." }),
+        row("griller", "griller", 1, 4, "10:35", "10:40", { summary: "I changed the spec too." }),
+      ],
+    });
+    const view = stepViewOf(r, "griller")!;
+    const [noTurn, refused, second, first] = view.tabs;
+    // The chat holds the turns and the answers: the Conversation Gates are no follow-up, nor a Gate record of their own.
+    expect(first!.followUps).toEqual([]);
+    expect(second!.followUps).toEqual([]);
+    expect(view.gates).toEqual([]);
+    // What an attempt said about the turn it wrote repeats that turn; one that wrote no turn keeps its words.
+    expect([first, second].map((t) => t!.rows[0]!.said)).toEqual([null, null]);
+    expect(refused!.rows[0]!.said).toBe("I could not read the spec.");
+    expect(noTurn!.rows[0]!.said).toBe("I changed the spec too.");
+    expect(noTurn!.followUps).toEqual([{ kind: "gate", gate: escalation }]);
+  });
+
+  it("keeps what any other Step's attempt said", () => {
+    const r = run({ steps: [architect()], attempts: [row("architect", "architect", 1, 1, "10:00", "10:10", { summary: "Wrote ADR 0007." })] });
+    expect(tabsOf(r, "architect")[0]!.rows[0]!.said).toBe("Wrote ADR 0007.");
+  });
+
   it("puts the Step's Escalation, with the human's Feedback, after the attempt it followed, and out of the Gate list", () => {
     const escalation = decided("architect", "escalation", "10:10", "retry", { feedback: "Write no ADR." });
     const r = run({ steps: [architect()], gates: [escalation], attempts: [row("architect", "architect", 1, 1, "10:00", "10:10", { status: "refused" }), row("architect", "architect", 1, 2, "10:15", "10:30")] });

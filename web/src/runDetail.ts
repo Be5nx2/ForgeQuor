@@ -221,7 +221,9 @@ export function stepViewOf(run: RunDetail, key: string): StepView | null {
     if (seen) seen.attempts++;
     else seats.set(k, { agent: agentLabel(a.step, run.review === "solo"), runner: a.runner, model: a.model, effort: a.effort ?? null, attempts: 1 });
   }
-  const gates = agent ? [] : run.gates.filter((g) => g.stepId === step.id);
+  // A Conversation's own Gates are its turns and the human's answers, which the chat already shows.
+  const inThread = (g: Gate) => step.type === "conversation" && g.kind === "conversation" && !!g.decidedAt;
+  const gates = agent ? [] : run.gates.filter((g) => g.stepId === step.id && !inThread(g));
   const agentWorks = step.type === "agent" || step.type === "artist" || step.type === "conversation";
   const tabs = tabsOf(run, step, attempts.filter((a) => a.step !== ORCHESTRATOR_STEP), gates);
   const inTabs = new Set(tabs.flatMap((t) => t.followUps.map((f) => (f.kind === "gate" ? f.gate.id : null))));
@@ -262,8 +264,11 @@ export interface AttemptTab {
   label: string;
   /** Running while one of its attempts runs, else its last attempt's. */
   status: StepAttempt["status"];
-  /** Its attempts, oldest first, each with the Review it wrote (a verdict asked again belongs to the last ask). */
-  rows: { attempt: StepAttempt; review: Review | null }[];
+  /**
+   * Its attempts, oldest first, each with the Review it wrote (a verdict asked again belongs to the last ask) and what it said
+   * about its work (null when the Conversation's thread already shows the turn it wrote).
+   */
+  rows: { attempt: StepAttempt; review: Review | null; said: string | null }[];
   /** What came after it, oldest first. */
   followUps: FollowUp[];
 }
@@ -294,7 +299,11 @@ function tabsOf(run: RunDetail, step: Step, attempts: StepAttempt[], ownGates: G
     key: rows[0]!.id,
     label: labelOf(run, rows[0]!),
     status: rows.some((a) => a.status === "running") ? "running" : rows.at(-1)!.status,
-    rows: rows.map((a, j) => ({ attempt: a, review: rows.slice(j + 1).some((b) => b.step === a.step) ? null : reviewOf(run, step, a) })),
+    rows: rows.map((a, j) => ({
+      attempt: a,
+      review: rows.slice(j + 1).some((b) => b.step === a.step) ? null : reviewOf(run, step, a),
+      said: wroteTurn(run, step, a, nextStart(groups, starts, i)) ? null : a.summary,
+    })),
     followUps: sentBackBy(run, step, rows[0]!, starts[i]!, nextStart(groups, starts, i)),
   }));
   // The Step's own decided Gates go to the attempt they followed; the open one stays where the human acts on it.
@@ -304,6 +313,13 @@ function tabsOf(run: RunDetail, step: Step, attempts: StepAttempt[], ownGates: G
   }
   for (const t of tabs) t.followUps.sort((a, b) => followUpTime(a) - followUpTime(b));
   return tabs.reverse();
+}
+
+/** Whether a Conversation's attempt wrote a turn of its thread: an Agent turn of its Step came after it, before the next attempt. */
+function wroteTurn(run: RunDetail, step: Step, attempt: StepAttempt, until: number | undefined): boolean {
+  if (step.type !== "conversation" || attempt.status !== "succeeded") return false;
+  const ended = time(attempt.endedAt);
+  return run.conversation.some((t) => t.stepId === step.id && t.author === "agent" && time(t.createdAt) >= ended && (until === undefined || time(t.createdAt) < until));
 }
 
 /** How a tab is marked: a finished Review round by its final verdict, anything else by its attempts' status. */
