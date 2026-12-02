@@ -103,7 +103,8 @@ const gateElsewhere = (stepId: string | null) => (stepId && stepId !== selected.
 /** The running Step's latest events, newest last. Thinking events are uncapped; real events are capped at LIVE_LINES. */
 const live = ref<{ attemptId: number; kind: LiveKind; summary: string; at: string }[]>([]);
 const LIVE_LINES = 100;
-const liveNow = computed(() => groupThinking(live.value.filter((l) => l.attemptId === view.value?.running?.id)));
+/** An attempt's latest events: two Reviewers run side by side, each with its own. */
+const liveOf = (attemptId: number | undefined) => groupThinking(live.value.filter((l) => l.attemptId === attemptId));
 
 /** The Output tab the human picked; none picked shows the latest. Picking another Step forgets it. */
 const pickedTab = ref<number | null>(null);
@@ -298,7 +299,7 @@ onUnmounted(() => stopFollowing?.());
 
         <div v-if="view.running && !runningInTabs">
           <h2>Live events</h2>
-          <LiveLog :lines="liveNow" />
+          <LiveLog :lines="liveOf(view.running.id)" />
         </div>
 
         <div v-if="view.tabs.length">
@@ -330,7 +331,7 @@ onUnmounted(() => stopFollowing?.());
                 <template v-if="r"><StatusChip :status="verdictStatus(r.verdict)" /><span v-if="r.final" class="badge">final</span></template>
                 <span class="muted">{{ time(a.startedAt) }}<span v-if="a.endedAt"> → {{ time(a.endedAt) }}</span></span>
               </p>
-              <LiveLog v-if="a.id === view.running?.id" :lines="liveNow" />
+              <LiveLog v-if="a.status === 'running'" :lines="liveOf(a.id)" />
               <pre v-if="a.error">{{ a.error }}</pre>
               <!-- A refused attempt has both: why Forgequor did not keep its work, and what the Agent said it did. -->
               <template v-if="a.summary">

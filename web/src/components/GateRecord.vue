@@ -35,5 +35,6 @@ const handBack = computed(() => handBackText(props.gate));
 
 <style scoped>
 .gate-record { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); }
+.gate-record > p { margin: 0; }
 .gate-record details summary { cursor: pointer; color: var(--text-muted); }
 </style>
