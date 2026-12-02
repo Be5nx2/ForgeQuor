@@ -17,6 +17,8 @@ const bad = (label: string): Status => ({ kind: "bad", glyph: "✕", label });
 const idle = (label: string): Status => ({ kind: "idle", glyph: "○", label });
 const paused = (label = "Paused"): Status => ({ kind: "idle", glyph: "‖", label });
 const dropped = (label: string): Status => ({ kind: "idle", glyph: "–", label });
+/** Finished, but not a result yet: neutral colour, check shape. */
+const made = (label: string): Status => ({ kind: "idle", glyph: "✓", label });
 
 const RUN: Record<RunState, Status> = {
   queued: idle("Queued"),
@@ -46,10 +48,11 @@ const ATTEMPT: Record<StepAttempt["status"], Status> = {
   refused: bad("Refused"),
 };
 
+// An Asset "waits" once the Artist drew it; it waits for the human only when the Asset Gate is open.
 const ASSET: Record<AssetStatus, Status> = {
-  pending: idle("Pending"),
+  pending: idle("Waiting for the Artist"),
   generating: running("Drawing"),
-  waiting: waiting(),
+  waiting: made("Drawn"),
   approved: ok("Approved"),
   rejected: bad("Rejected"),
 };
@@ -73,7 +76,8 @@ const DECISION: Record<GateDecision, Status> = {
 export const runStatus = (state: RunState): Status => RUN[state]!;
 export const stepStatus = (status: StepStatus): Status => STEP[status]!;
 export const attemptStatus = (status: StepAttempt["status"]): Status => ATTEMPT[status]!;
-export const assetStatus = (status: AssetStatus): Status => ASSET[status]!;
+export const assetStatus = (status: AssetStatus, gateOpen: boolean): Status =>
+  status === "waiting" && gateOpen ? waiting() : ASSET[status]!;
 export const verdictStatus = (verdict: ReviewVerdict): Status => VERDICT[verdict]!;
 /** An open Gate waits for the human; a decided one shows what was decided. */
 export const gateStatus = (decision: GateDecision | null): Status => (decision ? DECISION[decision]! : waiting());

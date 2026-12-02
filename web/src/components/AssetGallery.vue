@@ -53,7 +53,7 @@ const cardState = (a: Asset) => {
               <input type="radio" :name="`verdict-${a.id}`" value="reject" :checked="draft(a)!.action === 'reject'" @change="emit('verdict', a.id, { action: 'reject' })" /> ✕ Reject
             </label>
           </fieldset>
-          <StatusChip v-else :status="assetStatus(a.status)" />
+          <StatusChip v-else :status="assetStatus(a.status, !!judging)" />
         </header>
         <div class="muted spec">
           {{ a.kind }} · {{ a.width }}x{{ a.height }}<span v-if="a.kind === 'animation'"> × {{ a.frames }} frames</span><span v-if="a.fill"> · fills its square</span><span v-if="a.replace"> · replaces an existing file</span> · <code>{{ a.targetPath }}</code>

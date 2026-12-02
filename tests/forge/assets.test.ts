@@ -859,6 +859,19 @@ describe("serving an Asset's image", () => {
     await expect(forge.assetImage(999_999, run.assets[0]!.id)).rejects.toThrow(/No such Asset/);
   });
 
+  it("serves the latest version kept in the Run Notes once the target file was moved", async () => {
+    const { project } = await projectWithRemote();
+    artist.use(drawing());
+    const run = await startAssets(project, [hero]);
+    // A later Step (the Developer, say) moves the art where the game loads it.
+    rmSync(join(run.worktreePath!, "assets/art/sprites/hero-idle.png"));
+
+    const path = await forge.assetImage(run.id, run.assets[0]!.id);
+
+    expect(path).toContain("/.forgequor/assets/versions/");
+    expect(readFileSync(path)).toEqual(makePng(16, 16));
+  });
+
   it("has nothing to serve before the Artist wrote the file", async () => {
     const { project } = await projectWithRemote();
     artist.use(() => ({ status: "failed", error: "nope" }));
@@ -874,6 +887,8 @@ describe("serving an Asset's image", () => {
     const outside = join(scratch, "secret.png");
     writeFileSync(outside, PNG);
     const [first, second] = run.assets;
+    // No copy in the Run Notes to fall back on: only the target path is served.
+    rmSync(join(run.worktreePath!, ".forgequor/assets/versions"), { recursive: true });
 
     // A recorded path that climbs out of the worktree.
     await pool.query("UPDATE assets SET target_path = $2 WHERE id = $1", [first!.id, `../../../${outside}`]);
