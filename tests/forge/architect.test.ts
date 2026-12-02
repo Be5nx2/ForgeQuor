@@ -263,6 +263,8 @@ describe("the Architect", () => {
       expect(instructions).not.toContain("docs/adr/");
       expect(instructions).toMatch(/supersedes/);
       expect(instructions).toMatch(/status .* changed by the human after the merge/);
+      expect(specWriters()[0]!.instructions).toContain("docs/decisions/");
+      expect(specWriters()[0]!.instructions).not.toContain("docs/adr/");
     });
 
     it("commits a record it added there, and the folder's index it updated", async () => {
@@ -293,6 +295,53 @@ describe("the Architect", () => {
       expect(open(run)).toMatchObject({ kind: "escalation", stepId: "architect", reason: "The Architect changed files it may not change, so they were put back as they were.", evidence: OLD });
       expect(readFileSync(join(run.worktreePath!, OLD), "utf8")).toBe("# Danger is declared per entity\n\nStatus: accepted\n");
       expect(developers()).toHaveLength(0);
+    });
+
+    it("puts back a decision it renamed", async () => {
+      const p = await projectWithDecisions();
+      architecting = (step) => {
+        write(step, PLAN, "# Plan\n");
+        execFileSync("git", ["mv", OLD, "docs/decisions/0029-renamed.md"], { cwd: step.cwd });
+      };
+
+      const run = await toArchitect(p);
+
+      expect(open(run)).toMatchObject({ kind: "escalation", stepId: "architect" });
+      expect(open(run).evidence!.split("\n")).toContain(OLD);
+      expect(readFileSync(join(run.worktreePath!, OLD), "utf8")).toContain("Status: accepted");
+    });
+
+    it("puts back a decision it deleted", async () => {
+      const p = await projectWithDecisions();
+      architecting = (step) => {
+        write(step, PLAN, "# Plan\n");
+        rmSync(join(step.cwd, OLD));
+      };
+
+      const run = await toArchitect(p);
+
+      expect(open(run)).toMatchObject({ kind: "escalation", stepId: "architect", evidence: OLD });
+      expect(readFileSync(join(run.worktreePath!, OLD), "utf8")).toContain("Status: accepted");
+    });
+
+    it("may rewrite a record this Run added, which is not accepted until the merge", async () => {
+      const p = await projectWithDecisions();
+      await pool.query("UPDATE projects SET setup = $2 WHERE id = $1", [p.id, JSON.stringify(["false"])]);
+      let pass = 0;
+      architecting = (step) => {
+        write(step, PLAN, "# Plan\n");
+        write(step, NEW, `# Fire bar danger, pass ${++pass}\n`);
+      };
+      let run = await toArchitect(p);
+      expect(open(run)).toMatchObject({ kind: "escalation", stepId: "developer" });
+      await pool.query("UPDATE projects SET setup = '[]' WHERE id = $1", [p.id]);
+
+      await forge.decideGate({ gateId: open(run).id, action: "go_back", target: "architect", feedback: "Plan it differently." });
+      await forge.whenIdle();
+      run = await forge.getRun(run.id);
+
+      expect(run.gates.filter((g) => g.kind === "escalation" && g.stepId === "architect")).toHaveLength(0);
+      expect(git(run.worktreePath!, "show", `HEAD:${NEW}`)).toBe("# Fire bar danger, pass 2");
     });
 
     it("no longer writes in docs/adr/", async () => {

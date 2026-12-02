@@ -9,6 +9,7 @@ All notable changes to Forgequor. Format: [Keep a Changelog](https://keepachange
 
 ### Fixed
 - A Conversation shows each of the human's answers once, in its thread: the Step's Output no longer repeats the Conversation Gates (the turn and the answer) nor the Agent's own summary of the turn it wrote; a failed attempt keeps its words (pol-15).
+- The Architect and the Griller write decision records in the Project's decisions folder, set on the Projects screen (default `docs/adr`): they may add a record and update the folder's index, never change one the Base branch already has; to change a decision they write a new record that supersedes it (pol-16).
 - The Artist Step says where each Asset stands: "Waiting for the Artist", "Drawing", then "Drawn", and "Waiting for you" only once the Asset Gate is open. An Asset whose file a later Step moved still shows its preview, from the latest version kept in the Run Notes (pol-14).
 - A loop's `max_attempts` counts the times its Step sent the work back, not the times it ran: Checks that passed while the Review sent the Developer back no longer escalate on their first failure (Run #23). Runs in flight start from no send back (pol-18).
 - One click on Start Run starts one Run: the button reads "Starting…" and ignores clicks and Enter until the server answers, and the Forge core answers the same launch request sent again within 10 seconds with the Run it already started (pol-08).
