@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { neighbour, runnerLabel, type RailItem } from "../runDetail";
+import { neighbour, runnerLabel, type RailItem, type RailLoop } from "../runDetail";
 
-/** The Run's Steps as a rail (run-detail.html): state dot, name, Iteration, Runner; sub-Steps indented. Selecting a Step is the parent's business. */
+/**
+ * The Run's Steps as a rail (run-detail.html), read like "What will happen": state dot, name, Iteration, Runner, the Steps
+ * that wait for the human standing out, each loop with how close its next Escalation is; sub-Steps indented. Selecting a
+ * Step is the parent's business.
+ */
 const props = defineProps<{ rail: RailItem[]; selected: string }>();
 const emit = defineEmits<{ select: [key: string] }>();
 
@@ -14,6 +18,10 @@ const lit = computed(() => {
   });
   return props.rail.length ? Math.round(((last + 1) / props.rail.length) * 100) : 0;
 });
+
+/** "↩ Developer 2 / 3"; near (the next rejection escalates) or spent once the passes reach the limit. */
+const loopText = (l: RailLoop) => `↩ ${l.to}${l.max === null ? "" : ` ${l.counted} / ${l.max}`}`;
+const loopState = (l: RailLoop) => (l.max === null ? "" : l.counted! >= l.max ? "spent" : l.counted! + 1 >= l.max ? "near" : "");
 
 function onKey(e: KeyboardEvent) {
   const by = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
@@ -32,16 +40,17 @@ function onKey(e: KeyboardEvent) {
       :key="r.key"
       :data-key="r.key"
       role="tab"
-      :class="[r.mark, { sub: r.sub }]"
+      :class="[r.mark, { sub: r.sub, human: r.human }]"
       :aria-selected="r.key === selected"
       :tabindex="r.key === selected ? 0 : -1"
       @click="emit('select', r.key)"
       @keydown.enter.space.prevent="emit('select', r.key)"
     >
       <span class="what">
-        {{ r.label }} <small>{{ r.note }}</small>
+        {{ r.label }} <small>{{ r.note }}<template v-if="r.conditional"> · if Assets</template></small>
         <span class="sr-only"> · {{ r.status.label }}</span>
-        <span v-if="r.runner" class="used">{{ runnerLabel(r) }}</span>
+        <span v-if="r.runner || r.human" class="used">{{ [runnerLabel(r), r.human ? "you" : ""].filter(Boolean).join(" · ") }}</span>
+        <span v-if="r.loop" class="loop" :class="loopState(r.loop)" :title="r.loop.max === null ? 'Rejecting here sends the Run back' : 'Passes counted against the limit; at the limit, the next rejection opens an Escalation'">{{ loopText(r.loop) }}</span>
       </span>
     </li>
   </ol>
@@ -57,6 +66,11 @@ function onKey(e: KeyboardEvent) {
 .rail li.bad::before { background: var(--st-bad); box-shadow: 0 0 8px var(--st-bad); }
 .rail li.run::before { background: var(--ai); box-shadow: 0 0 12px 2px rgb(56 189 248 / 0.7); }
 .rail li.wait::before { background: var(--action); width: 14px; height: 14px; left: -26px; box-shadow: 0 0 16px 3px rgb(255 140 36 / 0.7); }
+.rail li.human { border: 1px solid rgb(255 140 36 / 0.45); background: rgb(255 140 36 / 0.06); }
+.rail li.human .used { color: var(--molten-gold); }
+.loop { display: block; margin-top: 2px; color: var(--text-muted); font: var(--fs-xs)/1.3 var(--font-mono); }
+.loop.near { color: var(--action); }
+.loop.spent { color: var(--st-bad); }
 .rail li.sub { margin-left: 1rem; font-size: var(--fs-xs); }
 .rail li[aria-selected="true"] { background: linear-gradient(90deg, rgb(255 140 36 / 0.16), transparent); color: var(--text); }
 .rail li:focus-visible { outline: 2px solid var(--ai); outline-offset: 1px; }

@@ -260,6 +260,14 @@ export interface StepState {
   status: StepStatus;
   /** How many passes the Step has finished in this Iteration; automatic loop-backs count against its `max_attempts`. */
   attempts: number;
+  /** The Step it loops back to when it rejects (`on_reject`); null when it names none. */
+  onReject: string | null;
+  /** How many passes its loop allows before an Escalation (`max_attempts`). */
+  maxAttempts: number;
+  /** The passes counted against `maxAttempts` since the human last gave the Step a fresh budget (retry, go back), as the engine counts them. */
+  counted: number;
+  /** The Step only runs when the Run has its `when` input (Assets). */
+  conditional: boolean;
 }
 
 /** A Review's verdict: the change passes, or the Developer must rework it; only the Consolidator can find a disagreement it cannot settle. */

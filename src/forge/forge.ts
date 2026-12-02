@@ -1021,7 +1021,7 @@ export function createForge(deps: ForgeDeps): Forge {
     const { rows: frozen } = await pool.query("SELECT definition FROM runs WHERE id = $1", [run.id]);
     const definition: WorkflowDefinition | undefined = frozen[0]?.definition ?? workflows.get(run.workflow)?.definition;
     if (!definition) return [];
-    const { rows } = await pool.query("SELECT step, status, attempts FROM step_states WHERE run_id = $1 AND iteration = $2", [run.id, run.iteration]);
+    const { rows } = await pool.query("SELECT step, status, attempts, budget_from FROM step_states WHERE run_id = $1 AND iteration = $2", [run.id, run.iteration]);
     const recorded = new Map(rows.map((r) => [r.step as string, r]));
     // A Run from before M3a has no recorded Steps; once approved, merged or closed it went through all of them.
     const wentThrough = !rows.length && ["approved", "merged", "closed"].includes(run.state);
@@ -1033,6 +1033,10 @@ export function createForge(deps: ForgeDeps): Forge {
       iteration: run.iteration,
       status: recorded.get(s.id)?.status ?? (wentThrough ? "done" : "waiting"),
       attempts: recorded.get(s.id)?.attempts ?? 0,
+      onReject: s.onReject ?? null,
+      maxAttempts: s.maxAttempts,
+      counted: Math.max(0, (recorded.get(s.id)?.attempts ?? 0) - (recorded.get(s.id)?.budget_from ?? 0)),
+      conditional: s.when !== undefined,
     }));
   }
 

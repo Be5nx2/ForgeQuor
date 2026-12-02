@@ -11,6 +11,10 @@ const step = (id: string, type: Step["type"], detail: string | null, status: Ste
   iteration: 1,
   status,
   attempts: 0,
+  onReject: null,
+  maxAttempts: 3,
+  counted: 0,
+  conditional: false,
   ...extra,
 });
 const attempt = (stepId: string, name: string, runner: string, status: RunDetail["attempts"][number]["status"] = "succeeded") =>
@@ -102,6 +106,56 @@ describe("railOf", () => {
   it("marks 'Waiting for you' when the orchestrator attempt is not running (e.g. succeeded)", () => {
     const r = run({ gates: [gate("review", "review")], attempts: [attempt("review", "orchestrator", "claude", "succeeded")] });
     expect(railOf(r)[1]!.status.label).toBe("Waiting for you");
+  });
+});
+
+describe("railOf, as \"What will happen\" reads", () => {
+  // Run #23's feature Workflow, in its second Iteration, waiting at the final Gate.
+  const feature = () =>
+    run({
+      steps: [
+        step("griller", "conversation", "griller", "done"),
+        step("artist", "artist", null, "done", { conditional: true }),
+        step("asset-gate", "gate", "asset", "done", { conditional: true, onReject: "artist" }),
+        step("developer", "agent", "developer", "done", { attempts: 7 }),
+        step("checks", "checks", null, "done", { onReject: "developer", attempts: 8, counted: 5 }),
+        step("review", "review", null, "done", { onReject: "developer", attempts: 9, counted: 3 }),
+        step("final", "gate", "final", "running", { onReject: "developer" }),
+      ],
+      attempts: [attempt("griller", "griller", "claude"), attempt("developer", "developer", "claude")],
+      gates: [gate("final", "final")],
+    });
+
+  it("makes the Steps that wait for the human stand out, with the Runner of those an Agent works too", () => {
+    const rail = railOf(feature()).filter((r) => !r.sub);
+    expect(rail.map((r) => [r.key, r.human, r.runner])).toEqual([
+      ["griller", true, "claude"],
+      ["artist", false, null],
+      ["asset-gate", true, null],
+      ["developer", false, "claude"],
+      ["checks", false, null],
+      ["review", false, null],
+      ["final", true, null],
+    ]);
+  });
+
+  it("says which Steps only run with Assets", () => {
+    expect(railOf(feature()).filter((r) => r.conditional).map((r) => r.key)).toEqual(["artist", "asset-gate"]);
+  });
+
+  it("shows each loop with the passes it counted against its limit, a Gate's without one", () => {
+    const loops = Object.fromEntries(railOf(feature()).filter((r) => r.loop).map((r) => [r.key, r.loop]));
+    expect(loops).toEqual({
+      "asset-gate": { to: "Artist", counted: null, max: null },
+      checks: { to: "Developer", counted: 5, max: 3 },
+      review: { to: "Developer", counted: 3, max: 3 },
+      final: { to: "Developer", counted: null, max: null },
+    });
+  });
+
+  it("gives the Step waiting for the human its live state", () => {
+    const final = railOf(feature()).find((r) => r.key === "final")!;
+    expect([final.mark, final.status.label]).toEqual(["wait", "Waiting for you"]);
   });
 });
 
