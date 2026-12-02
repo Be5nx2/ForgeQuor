@@ -1042,7 +1042,7 @@ export function createForge(deps: ForgeDeps): Forge {
         attempts: row?.attempts ?? 0,
         onReject: s.onReject ?? null,
         maxAttempts: s.maxAttempts,
-        counted: row?.rejections ?? 0,
+        rejections: row?.rejections ?? 0,
         conditional: s.when !== undefined,
         runner: runnerOf(s.type === "artist" ? "artist" : agent),
       };
