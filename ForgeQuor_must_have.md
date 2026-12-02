@@ -23,7 +23,7 @@ Vocabulary is in [GLOSSARY.md](GLOSSARY.md). Decisions are in [docs/adr/](docs/a
 - [ ] Checks declared (tests, lint, headless build) and they pass on a fresh clone
 - [ ] Setup declared (everything a fresh worktree needs before it can build or test)
 - [ ] `GLOSSARY.md` at the root
-- [ ] `docs/adr/` (even empty, with a first ADR for the stack)
+- [ ] `docs/adr/`, or the decisions folder set on the Projects screen (even empty, with a first ADR for the stack)
 - [ ] `docs/specs/` folder (the Spec Writer writes `docs/specs/<slug>.md`)
 - [ ] `docs/agents/issue-tracker.md` (where specs and tickets go)
 - [ ] `docs/agents/domain.md` (where the glossary and ADRs live)
@@ -78,6 +78,7 @@ On the **Projects** screen, register the local path. Forgequor reads the owner, 
 | **Skill Packs** | Packs beyond `shared` (which every Run gets). |
 | **Art Direction path** | Default `docs/ART_DIRECTION.md`. |
 | **Art folder** | Default `assets/art`. |
+| **Decisions folder** | Default `docs/adr`. Where the Griller and the Architect write decision records (ADRs), and where the Agents read them. |
 | **Max concurrent Runs** | Default 2. Extra Runs wait in Queued. |
 
 **Setup and Checks live in Forgequor (its database), not in the repository.** They are not versioned with the Project, so keep a copy in your `CLAUDE.md` (section 2.1).
@@ -152,12 +153,14 @@ Checks: godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit
 | File | Who reads it | What happens without it |
 |---|---|---|
 | `GLOSSARY.md` | Griller, Spec Writer, Architect (all use "the Project's vocabulary") | Agents invent terms. The Griller also updates it during grilling. |
-| `docs/adr/` | Griller, Spec Writer, Architect | No recorded decisions to respect. The Griller and the Architect write new ADRs here. |
+| `docs/adr/` (the decisions folder) | Griller, Spec Writer, Architect | No recorded decisions to respect. The Griller and the Architect write new ADRs here. |
 | `docs/specs/` | Spec Writer writes `docs/specs/<slug>.md` | Created on first use. |
 | `docs/agents/issue-tracker.md` | The shared Skills (`to-spec`, `to-tickets`, `triage`, `wayfinder`) | The Skills do not know where a spec or a ticket goes. |
 | `docs/agents/domain.md` | `grill-with-docs`, `domain-modeling` | The Skills guess where the glossary and ADRs are. |
 
-During a `feature` Run, the Griller may only change `GLOSSARY.md` and `docs/adr/`. The Architect may only write the Implementation Plan and `docs/adr/`. Forgequor puts back any other change and fails the Step.
+During a `feature` Run, the Griller may only change `GLOSSARY.md` and the decisions folder. The Architect may only write the Implementation Plan and the decisions folder. Forgequor puts back any other change and fails the Step.
+
+In the decisions folder they may add records and update the folder's index (`README.md` or `index.md`), never change, rename or delete a record the Run's Base branch already has: that is an accepted decision. To change a decision, the Agent writes a new record that supersedes it and names the old one, and says in the plan (or the Griller's summary) that the old record's status is yours to change after the merge. A change to an existing record is put back and opens an Escalation.
 
 `docs/agents/domain.md`:
 

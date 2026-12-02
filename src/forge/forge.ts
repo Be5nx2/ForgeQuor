@@ -118,6 +118,8 @@ export interface Forge {
   setSkillPacks(projectId: number, packs: string[]): Promise<Project>;
   /** Sets where a Project keeps its Art Direction document and its Assets (repository paths). Applies to Runs started afterwards; throws an InvalidInputError for a path outside the repository. */
   setArt(projectId: number, art: { artDirectionPath: string; artFolder: string }): Promise<Project>;
+  /** Sets where a Project keeps its decision records (a repository folder). Applies to Steps started afterwards; throws an InvalidInputError for a path outside the repository. */
+  setDecisionsFolder(projectId: number, folder: string): Promise<Project>;
   /**
    * What the Run form needs to know about a Project's art, read from `baseBranch` (the default branch when none) freshly fetched: whether the Art
    * Direction is there, its `Default size`, the reference images it names that exist, and every PNG of the repository.
@@ -299,7 +301,7 @@ export interface ForgeDeps {
 }
 
 const COLUMNS =
-  "id, name, local_path, remote_owner, remote_name, default_branch, checks, quick_checks, wide_paths, setup, max_concurrent_runs, art_direction_path, art_folder, skill_packs, " +
+  "id, name, local_path, remote_owner, remote_name, default_branch, checks, quick_checks, wide_paths, setup, max_concurrent_runs, art_direction_path, art_folder, decisions_folder, skill_packs, " +
   "(SELECT count(*) FROM runs WHERE runs.project_id = projects.id AND runs.archived_at IS NOT NULL) AS archived_runs, removing_since";
 
 function toProject(r: Record<string, any>): Project {
@@ -317,10 +319,20 @@ function toProject(r: Record<string, any>): Project {
     maxConcurrentRuns: r.max_concurrent_runs,
     artDirectionPath: r.art_direction_path,
     artFolder: r.art_folder,
+    decisionsFolder: r.decisions_folder,
     skillPacks: r.skill_packs,
     archivedRuns: Number(r.archived_runs),
     removingSince: r.removing_since,
   };
+}
+
+/** A setting's repository path, cleaned; an InvalidInputError when it leaves the repository. */
+function cleanPath(value: string): string {
+  try {
+    return repositoryPath(value);
+  } catch (e: any) {
+    throw new InvalidInputError(e.message);
+  }
 }
 
 function toRun(r: Record<string, any>): Run {
@@ -1465,18 +1477,17 @@ export function createForge(deps: ForgeDeps): Forge {
     },
 
     async setArt(projectId, { artDirectionPath, artFolder }) {
-      const cleanPath = (value: string) => {
-        try {
-          return repositoryPath(value);
-        } catch (e: any) {
-          throw new InvalidInputError(e.message);
-        }
-      };
       const { rows } = await pool.query(`UPDATE projects SET art_direction_path = $2, art_folder = $3 WHERE id = $1 RETURNING ${COLUMNS}`, [
         projectId,
         cleanPath(artDirectionPath),
         cleanPath(artFolder),
       ]);
+      if (!rows[0]) throw new Error(`No Project ${projectId}.`);
+      return toProject(rows[0]);
+    },
+
+    async setDecisionsFolder(projectId, folder) {
+      const { rows } = await pool.query(`UPDATE projects SET decisions_folder = $2 WHERE id = $1 RETURNING ${COLUMNS}`, [projectId, cleanPath(folder)]);
       if (!rows[0]) throw new Error(`No Project ${projectId}.`);
       return toProject(rows[0]);
     },

@@ -85,6 +85,11 @@ const savers: Record<Section, (p: Project, d: Draft) => Promise<void>> = {
     d.artDirectionPath = saved.artDirectionPath;
     d.artFolder = saved.artFolder;
   },
+  async decisions(p, d) {
+    const saved = await putJson<Project>(`/api/projects/${p.id}/decisions`, { decisionsFolder: d.decisionsFolder });
+    p.decisionsFolder = saved.decisionsFolder;
+    d.decisionsFolder = saved.decisionsFolder;
+  },
   async skillPacks(p, d) {
     const saved = await putJson<Project>(`/api/projects/${p.id}/skill-packs`, { packs: d.skillPacks });
     p.skillPacks = saved.skillPacks;
@@ -328,6 +333,11 @@ onMounted(load);
       <div class="field">
         <label :for="`folder-${selected.id}`">Art folder</label>
         <input :id="`folder-${selected.id}`" v-model="draft.artFolder" type="text" class="mono" placeholder="assets/art" :aria-label="`Art folder of ${selected.name}`" />
+      </div>
+      <div class="field">
+        <label :for="`decisions-${selected.id}`">Decisions folder</label>
+        <input :id="`decisions-${selected.id}`" v-model="draft.decisionsFolder" type="text" class="mono" placeholder="docs/adr" :aria-label="`Decisions folder of ${selected.name}`" />
+        <span class="hint">Where the Griller and the Architect add decision records (ADRs). They never change one already on the Main branch: they write a new one that supersedes it.</span>
       </div>
 
       <div v-if="offeredPacks.length" class="field">

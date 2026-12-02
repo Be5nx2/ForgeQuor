@@ -160,6 +160,17 @@ export async function createServer(deps: {
     }
   });
 
+  /** PUT /api/projects/:id/decisions  body: { decisionsFolder }  sets where the Project keeps its decision records; 400 for a path outside the repository. */
+  app.put<{ Params: { id: string }; Body: { decisionsFolder?: unknown } }>("/api/projects/:id/decisions", async (req, reply) => {
+    const folder = req.body?.decisionsFolder;
+    if (typeof folder !== "string") return reply.code(400).send({ error: "decisionsFolder must be a path." });
+    try {
+      return await deps.forge.setDecisionsFolder(Number(req.params.id), folder);
+    } catch (e: any) {
+      return reply.code(e instanceof InvalidInputError ? 400 : 404).send({ error: e.message });
+    }
+  });
+
   /**
    * POST /api/projects/:id/refresh  body: { baseBranch?: string }
    * Brings what New Run and the Workflows page read up to date (see `Forge.refreshProject`); the page calls it after

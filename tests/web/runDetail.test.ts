@@ -408,7 +408,7 @@ describe("attempt tabs", () => {
     const questions = decided("griller", "conversation", "10:05", "answer", { evidence: "1. Spawn warning?", feedback: "Q1 : yes" });
     const summary = decided("griller", "conversation", "10:20", "confirm", { evidence: "# Build summary" });
     const escalation = decided("griller", "escalation", "10:40", "retry");
-    const turn = (author: "agent" | "human", kind: string, created: string) => ({ id: ++ids, stepId: "griller", author, kind, body: "…", answeredBy: null, createdAt: at(created) });
+    const turn = (author: "agent" | "human", kind: RunDetail["conversation"][number]["kind"], created: string) => ({ id: ++ids, stepId: "griller", author, kind, body: "…", answeredBy: null, createdAt: at(created) });
     const r = run({
       steps: [griller],
       gates: [questions, summary, escalation],

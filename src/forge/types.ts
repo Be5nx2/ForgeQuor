@@ -29,6 +29,8 @@ export interface Project {
   artDirectionPath: string;
   /** Where an `assets` Run commits its Assets, relative to the repository. */
   artFolder: string;
+  /** Where the Project keeps its decision records (ADRs), relative to the repository. */
+  decisionsFolder: string;
   /** The Skill Packs picked on top of `shared`, in the order they are placed. */
   skillPacks: string[];
   /** How many of its Runs are Archived (what "purge now" would delete). */
