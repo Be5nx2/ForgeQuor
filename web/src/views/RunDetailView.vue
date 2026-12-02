@@ -6,13 +6,15 @@ import { chatOf } from "../conversation";
 import { liveEvents } from "../liveEvents";
 import { approveAllOf, draftsFor, gateSummary, isComplete, verdictsOf, waitingKey, type VerdictDraft, type VerdictDrafts } from "../assetGate";
 import { accumulate, groupThinking, type LiveKind } from "../liveEventsGrouping";
-import { autopilotMeta, canTakeOver, handBackText, signature } from "../autopilot";
+import { autopilotMeta, canTakeOver } from "../autopilot";
 import { classifySummary, indentedIfJson } from "../attemptSummary";
-import { gateTitle, orchestratorDeciding, railOf, runnerLabel, resolveSelection, stepViewOf } from "../runDetail";
+import { agentLabel, gateTitle, orchestratorDeciding, railOf, runnerLabel, resolveSelection, stepViewOf, tabStatus, type AttemptTab, type FollowUp } from "../runDetail";
 import AssetGallery from "../components/AssetGallery.vue";
 import ConversationReply from "../components/ConversationReply.vue";
 import ErrorState from "../components/ErrorState.vue";
 import GateActions from "../components/GateActions.vue";
+import GateRecord from "../components/GateRecord.vue";
+import LiveLog from "../components/LiveLog.vue";
 import LoadingState from "../components/LoadingState.vue";
 import Markdown from "../components/Markdown.vue";
 import RemarkList from "../components/RemarkList.vue";
@@ -102,6 +104,23 @@ const gateElsewhere = (stepId: string | null) => (stepId && stepId !== selected.
 const live = ref<{ attemptId: number; kind: LiveKind; summary: string; at: string }[]>([]);
 const LIVE_LINES = 100;
 const liveNow = computed(() => groupThinking(live.value.filter((l) => l.attemptId === view.value?.running?.id)));
+
+/** The Output tab the human picked; none picked shows the latest. Picking another Step forgets it. */
+const pickedTab = ref<number | null>(null);
+watch(selected, () => (pickedTab.value = null));
+const shownTab = computed(() => view.value?.tabs.find((t) => t.key === pickedTab.value) ?? view.value?.tabs[0] ?? null);
+/** The Orchestrator's calls have no tab: their live events show above the tabs. */
+const runningInTabs = computed(() => !!view.value?.tabs.some((t) => t.rows.some((r) => r.attempt.id === view.value?.running?.id)));
+/** Arrow keys move along the tabs, as a tablist does. */
+function stepTab(from: AttemptTab, by: number, list: HTMLElement) {
+  const tabs = view.value?.tabs ?? [];
+  const next = tabs[(tabs.indexOf(from) + by + tabs.length) % tabs.length];
+  if (!next) return;
+  pickedTab.value = next.key;
+  list.querySelector<HTMLElement>(`[data-tab="${next.key}"]`)?.focus();
+}
+const followUpKey = (f: FollowUp) => `${f.kind}-${f.kind === "check" ? f.check.id : f.kind === "review" ? f.review.id : f.gate.id}`;
+const assetName = (id: number) => run.value?.assets.find((a) => a.id === id)?.name ?? "the Asset";
 /** For an `assets` Run: how far the batch is, and the Asset the Artist is drawing now. */
 const DRAWN = ["waiting", "approved"];
 const drawnCount = computed(() => run.value?.assets.filter((a) => DRAWN.includes(a.status)).length ?? 0);
@@ -225,24 +244,12 @@ onUnmounted(() => stopFollowing?.());
           <RemarkList :table="view.remarks" />
         </div>
 
-        <div v-for="g in view.gates.filter((x) => x !== openConversation)" :key="g.id" class="gate-record">
-          <h2>{{ gateTitle(g) }} <span class="n">Iteration {{ g.iteration }}</span></h2>
-          <p class="muted">{{ g.kind === "asset" && g.decidedAt ? `${g.verdicts.length} ${g.verdicts.length === 1 ? "Asset" : "Assets"} judged.` : g.reason }}</p>
-          <article v-if="g.evidence && g === openSpec" class="doc" aria-label="Spec"><Markdown :text="g.evidence" /></article>
-          <Markdown v-else-if="g.evidence && (g.kind === 'spec' || g.kind === 'conversation')" :text="g.evidence" />
-          <details v-else-if="g.evidence" :open="g.kind !== 'review'"><summary>{{ g.kind === "review" ? "What each side said" : "Evidence" }}</summary><pre>{{ g.evidence }}</pre></details>
-          <p v-if="g.decidedAt" class="muted">
-            <StatusChip :status="gateStatus(g.decision ?? 'abandon')" /> {{ new Date(g.decidedAt).toLocaleString() }}
-            <span v-if="g.decidedBy === 'orchestrator'" class="badge autopilot-badge">{{ signature(g) }}</span>
-          </p>
-          <p v-if="handBackText(g)" class="reco"><strong>{{ handBackText(g)!.headline }}</strong> <template v-if="handBackText(g)!.recommendation"><br /><span class="pre">{{ handBackText(g)!.recommendation }}</span></template></p>
-          <pre v-if="g.feedback">{{ g.feedback }}</pre>
-          <p v-if="g.reasoning" class="muted"><em>Orchestrator's reasoning:</em> {{ g.reasoning }}</p>
+        <GateRecord v-for="g in view.gates.filter((x) => x !== openConversation)" :key="g.id" :gate="g" :as-doc="g === openSpec">
           <div v-if="g === openSpec && g.actions.includes('reject')" class="field">
             <label for="spec-feedback">Feedback <span class="muted opt">(used only if you reject)</span></label>
             <textarea id="spec-feedback" v-model="specFeedback" class="feedback" placeholder="What should change?" />
           </div>
-        </div>
+        </GateRecord>
 
         <div v-if="showAssets">
           <h2>Assets</h2>
@@ -282,16 +289,6 @@ onUnmounted(() => stopFollowing?.());
           </ul>
         </div>
 
-        <div v-if="view.reviews.length">
-          <h2>Reviews</h2>
-          <ul class="plain">
-            <li v-for="r in view.reviews" :key="r.id">
-              <strong>{{ r.author }}</strong> <span class="muted">· iteration {{ r.iteration }} · attempt {{ r.attempt }}</span> <StatusChip :status="verdictStatus(r.verdict)" /><span v-if="r.final" class="badge">final</span>
-              <pre>{{ r.body }}</pre>
-            </li>
-          </ul>
-        </div>
-
         <div v-if="view.feedback.length">
           <h2>Feedback</h2>
           <ul class="plain" aria-label="Feedback">
@@ -299,30 +296,70 @@ onUnmounted(() => stopFollowing?.());
           </ul>
         </div>
 
-        <div v-if="view.running">
+        <div v-if="view.running && !runningInTabs">
           <h2>Live events</h2>
-          <div class="log" role="log" aria-live="polite" aria-label="Live progress">
-            <div v-if="!liveNow.length" class="muted">Waiting for the Agent's first event…</div>
-            <div v-for="(l, i) in liveNow" :key="i"><span class="t">{{ l.at }}</span> <span class="kind">{{ l.kind }}</span> {{ l.summary }}<span v-if="l.count !== undefined" class="muted"> ×{{ l.count }}</span></div>
-          </div>
+          <LiveLog :lines="liveNow" />
         </div>
 
-        <div v-if="view.attempts.length">
+        <div v-if="view.tabs.length">
           <h2>Output</h2>
-          <ul class="plain" aria-label="Step attempts">
-            <li v-for="a in [...view.attempts].reverse()" :key="a.id">
-              <strong>Iteration {{ a.iteration }} · attempt {{ a.attempt }}</strong>
-              <span v-if="a.assetId" class="muted"> · {{ run.assets.find((x) => x.id === a.assetId)?.name }}</span>
-              <StatusChip :status="attemptStatus(a.status)" />
-              <div class="muted">{{ time(a.startedAt) }}<span v-if="a.endedAt"> → {{ time(a.endedAt) }}</span></div>
+          <div class="tabs" role="tablist" aria-label="Attempts, the latest first">
+            <button
+              v-for="t in view.tabs"
+              :id="`tab-${t.key}`"
+              :key="t.key"
+              type="button"
+              role="tab"
+              class="tab"
+              :data-tab="t.key"
+              :aria-selected="t === shownTab"
+              :aria-controls="`tabpanel-${t.key}`"
+              :tabindex="t === shownTab ? 0 : -1"
+              @click="pickedTab = t.key"
+              @keydown.right.prevent="stepTab(t, 1, ($event.currentTarget as HTMLElement).parentElement!)"
+              @keydown.left.prevent="stepTab(t, -1, ($event.currentTarget as HTMLElement).parentElement!)"
+            >
+              {{ t.label }} <StatusChip :status="tabStatus(t)" />
+            </button>
+          </div>
+          <div v-if="shownTab" :id="`tabpanel-${shownTab.key}`" role="tabpanel" :aria-labelledby="`tab-${shownTab.key}`" class="tabpanel">
+            <section v-for="{ attempt: a, review: r } in shownTab.rows" :key="a.id" class="attempt">
+              <p class="attempt-head">
+                <strong v-if="view.step.type === 'review'">{{ agentLabel(a.step, run.review === "solo") }}</strong>
+                <StatusChip :status="attemptStatus(a.status)" />
+                <template v-if="r"><StatusChip :status="verdictStatus(r.verdict)" /><span v-if="r.final" class="badge">final</span></template>
+                <span class="muted">{{ time(a.startedAt) }}<span v-if="a.endedAt"> → {{ time(a.endedAt) }}</span></span>
+              </p>
+              <LiveLog v-if="a.id === view.running?.id" :lines="liveNow" />
               <pre v-if="a.error">{{ a.error }}</pre>
               <!-- A refused attempt has both: why Forgequor did not keep its work, and what the Agent said it did. -->
               <template v-if="a.summary">
                 <pre v-if="classifySummary(a.summary).kind === 'json'">{{ indentedIfJson(a.summary) }}</pre>
                 <Markdown v-else :text="a.summary" />
               </template>
-            </li>
-          </ul>
+              <pre v-else-if="r">{{ r.body }}</pre>
+            </section>
+            <div v-if="shownTab.followUps.length" class="followed">
+              <h3>What followed</h3>
+              <template v-for="f in shownTab.followUps" :key="followUpKey(f)">
+                <GateRecord v-if="f.kind === 'gate'" :gate="f.gate" nested />
+                <div v-else-if="f.kind === 'check'" class="follow">
+                  <h3>Check failed <span class="n">Iteration {{ f.check.iteration }}</span></h3>
+                  <p><code>{{ f.check.command }}</code> <StatusChip :status="checkStatus(f.check.exitStatus)" /></p>
+                  <details v-if="f.check.output.trim()"><summary>Output</summary><pre>{{ f.check.output }}</pre></details>
+                </div>
+                <div v-else-if="f.kind === 'review'" class="follow">
+                  <h3>Review asked for changes <span class="n">Iteration {{ f.review.iteration }} · attempt {{ f.review.attempt }}</span></h3>
+                  <details><summary>{{ agentLabel(f.review.author, run.review === "solo") }}'s Review</summary><pre>{{ f.review.body }}</pre></details>
+                </div>
+                <div v-else class="follow">
+                  <h3>{{ gateTitle(f.gate) }} <span class="n">Iteration {{ f.gate.iteration }}</span></h3>
+                  <p><StatusChip :status="gateStatus('reject')" /> {{ assetName(f.verdict.assetId) }}</p>
+                  <pre v-if="f.verdict.feedback">{{ f.verdict.feedback }}</pre>
+                </div>
+              </template>
+            </div>
+          </div>
         </div>
         <p v-else-if="!view.gates.length && !view.remarks && !turns.length && view.step.type !== 'checks'" class="muted">Nothing to show for this Step yet.</p>
 
@@ -358,6 +395,15 @@ onUnmounted(() => stopFollowing?.());
 <style>
 /* The Run detail needs the width the rail and the panel share: lift the shell's reading-width cap for it. */
 .app .content:has(.run-detail) { max-width: none; }
+/* Shared with the Gate records and the live log, which are components of their own. */
+.run-detail h2 { font: 700 var(--fs-sm) var(--font-brand); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ice-blue); margin: 0 0 var(--sp-3); }
+.run-detail h2 .n { color: var(--action); margin-left: 0.4rem; letter-spacing: 0.04em; text-transform: none; font-family: var(--font-ui); font-weight: 500; }
+.run-detail h3 { font: 700 var(--fs-xs) var(--font-brand); letter-spacing: 0.1em; text-transform: uppercase; color: var(--steel-grey); margin: 0; }
+.run-detail h3 .n { color: var(--action); margin-left: 0.4rem; letter-spacing: 0.04em; text-transform: none; font-family: var(--font-ui); font-weight: 500; }
+.run-detail pre { white-space: pre-wrap; background: rgb(8 15 25 / 0.7); border: 1px solid var(--border); padding: var(--sp-3); border-radius: var(--radius-md); margin: var(--sp-2) 0 0; font: var(--fs-xs)/1.6 var(--font-mono); color: var(--text); }
+.run-detail .reco { border-radius: var(--radius-md); padding: var(--sp-4); border: 1px solid rgb(56 189 248 / 0.45); background: rgb(56 189 248 / 0.08); font-size: var(--fs-sm); box-shadow: 0 0 20px rgb(56 189 248 / 0.12); }
+.run-detail .reco strong { color: var(--ai); }
+.run-detail .doc { max-width: 46rem; font-size: var(--fs-md); line-height: 1.65; }
 </style>
 
 <style scoped>
@@ -366,14 +412,11 @@ onUnmounted(() => stopFollowing?.());
 .head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-4); flex-wrap: wrap; }
 .head-side { display: flex; align-items: center; gap: var(--sp-3); }
 h1 { font: 700 var(--fs-xl)/1.2 var(--font-brand); letter-spacing: 0.03em; }
-.run-detail h2 { font: 700 var(--fs-sm) var(--font-brand); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ice-blue); margin: 0 0 var(--sp-3); }
-.run-detail h2 .n { color: var(--action); margin-left: 0.4rem; letter-spacing: 0.04em; text-transform: none; font-family: var(--font-ui); font-weight: 500; }
 .meta { margin-top: var(--sp-2); display: flex; gap: var(--sp-4); flex-wrap: wrap; font-size: var(--fs-xs); color: var(--text-muted); }
 .meta b { color: var(--ice-blue); font-weight: 500; }
 .run-detail p { margin: 0; }
 .task { font-size: var(--fs-sm); color: var(--text-muted); }
 .task summary { cursor: pointer; }
-.task pre, pre { white-space: pre-wrap; background: rgb(8 15 25 / 0.7); border: 1px solid var(--border); padding: var(--sp-3); border-radius: var(--radius-md); margin: var(--sp-2) 0 0; font: var(--fs-xs)/1.6 var(--font-mono); color: var(--text); }
 
 /* Gate bar: fixed at the top of the content while a Gate is open */
 .gates { position: sticky; top: 0; z-index: 2; display: flex; flex-direction: column; gap: var(--sp-2); }
@@ -391,16 +434,21 @@ h1 { font: 700 var(--fs-xl)/1.2 var(--font-brand); letter-spacing: 0.03em; }
 .panel-head { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
 .run-detail .panel-head h2 { margin: 0; font-size: var(--fs-md); }
 .note { font-size: var(--fs-xs); }
-.reco { border-radius: var(--radius-md); padding: var(--sp-4); border: 1px solid rgb(56 189 248 / 0.45); background: rgb(56 189 248 / 0.08); font-size: var(--fs-sm); box-shadow: 0 0 20px rgb(56 189 248 / 0.12); }
-.reco strong { color: var(--ai); }
-.gate-record { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); }
-.gate-record details summary { cursor: pointer; color: var(--text-muted); }
 .plain { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--sp-3); font-size: var(--fs-sm); }
 .plain li { background: none; padding: 0; margin: 0; }
 .seats .runner { margin-left: var(--sp-2); }
-.log { background: #050a12; border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--sp-3); font: var(--fs-xs)/1.6 var(--font-mono); color: #b9c6d6; max-height: 18rem; overflow-y: auto; }
-.log .t { color: var(--ai); }
-.log .kind { color: var(--text-muted); }
+/* Output: one tab per attempt, the latest first */
+.tabs { display: flex; flex-wrap: wrap; gap: var(--sp-2); border-bottom: 1px solid var(--border-strong); padding-bottom: var(--sp-2); }
+.tab { display: inline-flex; align-items: center; gap: var(--sp-2); background: rgb(8 15 25 / 0.55); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--sp-1) var(--sp-3); color: var(--text-muted); font: var(--fs-xs) var(--font-ui); cursor: pointer; }
+.tab[aria-selected="true"] { color: var(--text); border-color: var(--ai); box-shadow: 0 0 12px rgb(56 189 248 / 0.2); }
+.tab:focus-visible { outline: 2px solid var(--ai); outline-offset: 2px; }
+.tabpanel { display: flex; flex-direction: column; gap: var(--sp-4); padding-top: var(--sp-4); }
+.attempt { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); }
+.attempt + .attempt { border-top: 1px solid var(--border); padding-top: var(--sp-4); }
+.attempt-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.followed { display: flex; flex-direction: column; gap: var(--sp-4); border-left: 2px solid var(--action); padding-left: var(--sp-4); }
+.follow { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); }
+.follow details summary { cursor: pointer; color: var(--text-muted); }
 .chat { display: flex; flex-direction: column; gap: var(--sp-4); }
 .msg { max-width: 46rem; border-radius: var(--radius-lg); padding: var(--sp-4) var(--sp-5); font-size: var(--fs-sm); border: 1px solid var(--border); }
 .msg .who { font: 700 var(--fs-xs) var(--font-brand); letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: var(--sp-2); display: flex; gap: var(--sp-2); align-items: center; }
@@ -413,7 +461,6 @@ h1 { font: 700 var(--fs-xl)/1.2 var(--font-brand); letter-spacing: 0.03em; }
 .q .rec { color: var(--ice-blue); margin-top: 2px; display: flex; gap: var(--sp-2); }
 .q .rec::before { content: "➡"; }
 .conversation { display: flex; flex-direction: column; gap: var(--sp-4); }
-.doc { max-width: 46rem; font-size: var(--fs-md); line-height: 1.65; }
 .field { display: flex; flex-direction: column; gap: var(--sp-2); }
 .field > label { font-size: var(--fs-sm); font-weight: 600; }
 .field .opt { font-weight: 400; }

@@ -1,7 +1,7 @@
 // What the Run detail shows, worked out from a Run: the Step rail, which Step is selected, what the selected Step's panel
 // holds, and the remarks of a Review. Plain data in, plain data out, so the screen only draws it.
 import type { Gate, Iteration, Review, RunDetail, StepAttempt } from "./api.js";
-import { attemptStatus, stepStatus, type Status } from "./status.js";
+import { attemptStatus, stepStatus, verdictStatus, type Status } from "./status.js";
 
 const ORCHESTRATOR_STEP = "orchestrator";
 
@@ -48,8 +48,8 @@ export function stepLabel(step: Pick<Step, "id" | "type" | "detail">): string {
   }
 }
 
-/** An Agent's name as the Step attempts record it ("reviewer-a"), for the rail. */
-function agentLabel(name: string, solo: boolean): string {
+/** An Agent's name as the Step attempts record it ("reviewer-a"), for the rail and the Output. */
+export function agentLabel(name: string, solo: boolean): string {
   if (name === "reviewer-a" && solo) return "Reviewer";
   const found = /^reviewer-(.)$/.exec(name);
   return found ? `Reviewer ${found[1]!.toUpperCase()}` : titleCase(name);
@@ -63,9 +63,13 @@ export function orchestratorDeciding(gate: Pick<Gate, "stepId" | "decidedAt">, r
   return run.attempts.some((a) => a.step === ORCHESTRATOR_STEP && a.status === "running" && a.stepId === gate.stepId);
 }
 
-/** The attempts that belong to a Step (a Run from before Workflows were frozen has none with a `stepId`: it falls back to the Agent's name). */
+/**
+ * The attempts that belong to a Step. One with no `stepId` (a Run from before Workflows were frozen, and the Artist's, which
+ * are recorded by Asset) falls back to the Agent's name, which is the Step's type for an `artist` Step.
+ */
 function attemptsOf(run: RunDetail, step: Step, agent?: string): StepAttempt[] {
-  return run.attempts.filter((a) => (a.stepId ? a.stepId === step.id : a.step === step.detail) && (!agent || a.step === agent));
+  const name = step.detail || step.type;
+  return run.attempts.filter((a) => (a.stepId ? a.stepId === step.id : a.step === name) && (!agent || a.step === agent));
 }
 
 const pass = (n: number) => `${n} ${n === 1 ? "pass" : "passes"}`;
@@ -161,16 +165,17 @@ export interface StepView {
   /** The sub-Step's Agent name ("reviewer-a") when a sub-Step is selected. */
   agent: string | null;
   attempts: StepAttempt[];
+  /** Its Output: one tab per attempt (one per round of a Review), the latest first. */
+  tabs: AttemptTab[];
   /** The attempt now running, whose live events the log shows. */
   running: StepAttempt | null;
   seats: SeatUse[];
-  /** The Gates this Step opened, oldest first. */
+  /** The Gates this Step opened that no tab shows (the open one among them), oldest first. */
   gates: Gate[];
   /** The Gate waiting for the human at this Step, if any. */
   openGate: Gate | null;
   /** The Feedback the Step works from: the human's reasons for rejecting earlier Iterations. */
   feedback: Iteration[];
-  reviews: Review[];
   remarks: RemarkTable | null;
 }
 
@@ -190,20 +195,128 @@ export function stepViewOf(run: RunDetail, key: string): StepView | null {
   }
   const gates = agent ? [] : run.gates.filter((g) => g.stepId === step.id);
   const agentWorks = step.type === "agent" || step.type === "artist" || step.type === "conversation";
-  const reviews = step.type === "review" ? run.reviews.filter((r) => r.stepId === step.id && (!agent || r.author === agent)) : [];
+  const tabs = tabsOf(run, step, attempts.filter((a) => a.step !== ORCHESTRATOR_STEP), gates);
+  const inTabs = new Set(tabs.flatMap((t) => t.followUps.map((f) => (f.kind === "gate" ? f.gate.id : null))));
   return {
     item,
     step,
     agent,
     attempts,
+    tabs,
     running: attempts.find((a) => a.status === "running") ?? null,
     seats: [...seats.values()],
-    gates,
+    gates: gates.filter((g) => !inTabs.has(g.id)),
     openGate: gates.find((g) => !g.decidedAt) ?? null,
     feedback: agentWorks ? run.iterations.filter((i) => i.feedback && i.number <= step.iteration) : [],
-    reviews,
     remarks: step.type === "review" && !agent ? remarksOf(run.reviews.filter((r) => r.stepId === step.id)) : null,
   };
+}
+
+type CheckResult = RunDetail["checks"][number];
+type GateVerdict = Gate["verdicts"][number];
+
+/**
+ * What came after an attempt and sent its Step round again, or stopped it: the Step's own Gate (an Escalation and how the
+ * human or the Orchestrator decided it), a failed Check, a Review that asked for changes, another Step's Gate that sent the
+ * Run back with Feedback, or an Asset Gate's verdict on the Asset the attempt drew.
+ */
+export type FollowUp =
+  | { kind: "gate"; gate: Gate }
+  | { kind: "check"; check: CheckResult }
+  | { kind: "review"; review: Review }
+  | { kind: "verdict"; gate: Gate; verdict: GateVerdict };
+
+/** One tab of a Step's Output: one attempt, or one round of a Review (Reviewer A, Reviewer B and the Consolidator). */
+export interface AttemptTab {
+  /** Stable while the Run goes on: the tab's first attempt. */
+  key: number;
+  /** "Iteration 2 · attempt 3", and the Asset an Artist attempt drew. */
+  label: string;
+  /** Running while one of its attempts runs, else its last attempt's. */
+  status: StepAttempt["status"];
+  /** Its attempts, oldest first, each with the Review it wrote (a verdict asked again belongs to the last ask). */
+  rows: { attempt: StepAttempt; review: Review | null }[];
+  /** What came after it, oldest first. */
+  followUps: FollowUp[];
+}
+
+const time = (s: string | null | undefined) => (s ? Date.parse(s) : Number.NaN);
+const followUpTime = (f: FollowUp) => time(f.kind === "check" ? f.check.ranAt : f.kind === "review" ? f.review.createdAt : f.gate.openedAt);
+/** Decisions that send a Run round again; an approval lets it go on, an abandon ends it. */
+const SENDS_BACK: (Gate["decision"] | null)[] = ["reject", "retry", "go_back"];
+
+/**
+ * A Step's Output as tabs, the latest first. A Review's attempts of one round share their number, so they share a tab; every
+ * other Step's attempt has its own (Runs from before refused attempts were numbered reuse a number after an Escalation).
+ */
+function tabsOf(run: RunDetail, step: Step, attempts: StepAttempt[], ownGates: Gate[]): AttemptTab[] {
+  const groups: StepAttempt[][] = [];
+  const rounds = new Map<string, StepAttempt[]>();
+  for (const a of attempts) {
+    const round = step.type === "review" ? `${a.iteration}/${a.attempt}` : null;
+    const found = round ? rounds.get(round) : undefined;
+    if (found) found.push(a);
+    else {
+      groups.push([a]);
+      if (round) rounds.set(round, groups.at(-1)!);
+    }
+  }
+  const starts = groups.map((g) => Math.min(...g.map((a) => time(a.startedAt))));
+  const tabs: AttemptTab[] = groups.map((rows, i) => ({
+    key: rows[0]!.id,
+    label: labelOf(run, rows[0]!),
+    status: rows.some((a) => a.status === "running") ? "running" : rows.at(-1)!.status,
+    rows: rows.map((a, j) => ({ attempt: a, review: rows.slice(j + 1).some((b) => b.step === a.step) ? null : reviewOf(run, step, a) })),
+    followUps: sentBackBy(run, step, rows[0]!, starts[i]!, nextStart(groups, starts, i)),
+  }));
+  // The Step's own decided Gates go to the attempt they followed; the open one stays where the human acts on it.
+  for (const g of ownGates.filter((x) => x.decidedAt)) {
+    const i = starts.filter((s) => s <= time(g.openedAt)).length - 1;
+    if (i >= 0) tabs[i]!.followUps.push({ kind: "gate", gate: g });
+  }
+  for (const t of tabs) t.followUps.sort((a, b) => followUpTime(a) - followUpTime(b));
+  return tabs.reverse();
+}
+
+/** How a tab is marked: a finished Review round by its final verdict, anything else by its attempts' status. */
+export function tabStatus(tab: Pick<AttemptTab, "status" | "rows">): Status {
+  const final = tab.rows.find((r) => r.review?.final)?.review;
+  return final && tab.status !== "running" ? verdictStatus(final.verdict) : attemptStatus(tab.status);
+}
+
+function labelOf(run: RunDetail, a: StepAttempt): string {
+  const asset = a.assetId == null ? undefined : run.assets.find((x) => x.id === a.assetId);
+  return [`Iteration ${a.iteration}`, `attempt ${a.attempt}`, asset?.name].filter(Boolean).join(" · ");
+}
+
+function reviewOf(run: RunDetail, step: Step, a: StepAttempt): Review | null {
+  if (step.type !== "review") return null;
+  return run.reviews.filter((r) => r.stepId === step.id && r.iteration === a.iteration && r.attempt === a.attempt && r.author === a.step).at(-1) ?? null;
+}
+
+/** When the Step went again after group `i`: the next attempt's start (at the same Asset, for the Artist); undefined when none did. */
+function nextStart(groups: StepAttempt[][], starts: number[], i: number): number | undefined {
+  const asset = groups[i]![0]!.assetId;
+  const j = groups.findIndex((g, k) => k > i && g[0]!.assetId === asset);
+  return j < 0 ? undefined : starts[j];
+}
+
+/** What, between an attempt and the Step's next one, sent the Run back to it. Only an attempt that was followed by another was sent back. */
+function sentBackBy(run: RunDetail, step: Step, first: StepAttempt, from: number, until: number | undefined): FollowUp[] {
+  if (until === undefined) return [];
+  const within = (s: string | null | undefined) => time(s) >= from && time(s) < until;
+  if (step.type === "artist") {
+    return run.gates.flatMap((gate) => {
+      const verdict = gate.kind === "asset" && within(gate.openedAt) ? gate.verdicts.find((v) => v.assetId === first.assetId && v.verdict === "reject") : undefined;
+      return verdict ? [{ kind: "verdict" as const, gate, verdict }] : [];
+    });
+  }
+  if (step.type !== "agent") return [];
+  return [
+    ...run.checks.filter((c) => c.exitStatus !== 0 && within(c.ranAt)).map((check) => ({ kind: "check" as const, check })),
+    ...run.reviews.filter((r) => r.final && r.verdict === "changes requested" && within(r.createdAt)).map((review) => ({ kind: "review" as const, review })),
+    ...run.gates.filter((g) => g.stepId !== step.id && SENDS_BACK.includes(g.decision) && within(g.openedAt)).map((gate) => ({ kind: "gate" as const, gate })),
+  ];
 }
 
 /** The Gate's name for the bar and the history. */
