@@ -10,6 +10,45 @@ Nothing in progress.
 
 ## Next
 
+### Polish: Dogfood export of 2026-12-02
+
+From Dogfood Notes #12 to #23 (`docs/dogfood/export_forgequor_2026-12-02_093331.md`, triaged 2026-12-02), all written on Run #23 (Yet-Another-Platformer, fire bar): two Architect Escalations, a Checks Escalation, an Asset Gate rejection and six Review rounds. Run #23 is kept waiting at its final Gate as the example to check these items on (`/runs/23`). The converging Review (Note #19) has its own spec below.
+
+- [ ] `pol-11` **An attempt says how it really ended, under its own number**: a retried Step's next attempt is numbered after the last one, and an attempt whose work Forgequor did not keep reads as refused, not succeeded.
+  - Spec: none; Dogfood Notes #14 and #15 (status part)
+  - Blocked by: none
+  - Acceptance: retrying an Escalation (or going back) starts the next attempt number of that Step in the Iteration, never the one already recorded (Run #23's Architect showed "Iteration 1 · attempt 1" three times); an attempt whose Runner succeeded but whose work Forgequor put back (files it may not change) or sent back as invalid input is recorded and shown as refused, with that reason, instead of succeeded; an attempt whose work was kept stays succeeded even when a later Review asks for changes; existing attempts keep their recorded numbers and status; Forge tests (Retry after an Escalation numbers the next attempt, forbidden files and invalid input give a refused attempt with its reason), front logic tested.
+- [ ] `pol-12` **One tab per attempt, the latest first**: a Step's Output shows each attempt in its own tab instead of one long list.
+  - Spec: none; Dogfood Notes #15 and #21
+  - Blocked by: `pol-11`
+  - Acceptance: in the Run detail, the Output of every Step with attempts (Architect, Developer, Reviewers, Consolidator, Artist, Griller...) is a row of tabs, one per attempt across the Iterations, labelled with Iteration and attempt and its status, the latest first and selected; the running attempt's tab holds its live events; each tab shows that attempt's output, why it was refused or sent back when it was (the Escalation's reason and evidence, the failed Check, or the Review that asked for changes), and the Feedback the human or the Orchestrator gave at the Gate that followed; a duo Review groups Reviewer A, Reviewer B and the Consolidator of one round in one tab; front logic tested (order, grouping, reasons and Feedback matched to their attempt), checked in a browser on Run #23.
+- [ ] `pol-13` **The Run's Steps read like "What will happen"**: the Step rail lists the Workflow as the New Run screen previews it, with the Gates standing out, the live state of each Step and the count of each loop.
+  - Spec: none; Dogfood Notes #17 and #18
+  - Blocked by: none
+  - Acceptance: the Run detail's Step rail shows one line per Step of the frozen Workflow in its order, with who does it (Runner, "you", or both) and "if Assets" for conditional ones, in the style of "What will happen"; the Steps that wait for the human (Gates, Conversations) stand out as they do there; each line carries its live state (done, in progress, waiting for you, waiting, skipped, failed); a Step with `on_reject` shows its loop and how many times it went round against its limit in the current budget ("Review → Developer 2 / 3"), so the human sees how close the next Escalation is; front logic tested (lines, Gates, loop counts on Run #23's data), checked in a browser.
+  - Not done here: drawing the Workflow as a graph with its arrows (Note #18 asked for a graph; the counts come first).
+- [ ] `pol-14` **The Artist Step says where each Asset stands, and keeps its previews**: no "waiting for you" before the Asset Gate opens, and the Assets stay visible after it.
+  - Spec: none; Dogfood Notes #16 and #22
+  - Blocked by: none
+  - Acceptance: while the Artist works, an Asset already drawn reads as drawn (not "waiting for you"), the one being drawn as in progress, the others as waiting for the Artist, and the Step itself as in progress; "waiting for you" appears only once the Asset Gate is open; coming back to the Artist Step after the Asset Gate still shows every Asset's image and its versions, as the Asset Gate does; front logic tested, checked in a browser on Run #23.
+- [ ] `pol-15` **A Conversation shows each answer once**: the human's answers to the Griller no longer appear both in their reply and inside the Griller's next message.
+  - Spec: none; Dogfood Note #12
+  - Blocked by: none
+  - Acceptance: the cause is found first (Run #23's grilling is the example: what the Griller's turn holds, what the reply block shows); each answer of the human shows once, in the Conversation's thread, in order with the Griller's questions; the Griller's own text is shown unchanged when it quotes an answer on purpose; a test reproduces the duplicate before the fix (front logic or Forge, wherever the cause is), checked in a browser.
+- [ ] `pol-16` **The Architect writes in the Project's decisions folder, and never rewrites a decision**: the ADRs land where the Project keeps them, and an accepted one is superseded, not edited.
+  - Spec: none; Dogfood Note #13
+  - Blocked by: none
+  - Acceptance: a Project sets its decisions folder on the Projects screen (default `docs/adr/`; Yet-Another-Platformer uses `docs/decisions/`), saved with the API like the art settings (400 for a path outside the repository); the Architect's instructions name that folder and its may-change rule follows it; inside it the Architect may add new records and edit the folder's index file, but a change to an existing record is put back and escalates like any forbidden change; its instructions say never to amend an accepted decision: write a new one that supersedes it, reference the old one, and say in the plan that the old one's status is to be changed by the human after the merge; `ForgeQuor_must_have.md` documents the setting; Forge tests (a record added in the Project's folder is committed, an edited existing record is put back and escalates, the index may change), route tests, front logic tested, checked in a browser.
+- [ ] `pol-17` **Try the Run in my own checkout**: a Gate on a Run with code shows the commands that put the Project's own checkout on the Run's work and back, ready to copy.
+  - Spec: none; Dogfood Note #20
+  - Blocked by: none
+  - Acceptance: the final Gate (and any Gate of a Run that has commits) shows a "Try it in your checkout" block with two copy-ready commands for the Project's local folder: one that stops when the checkout has uncommitted changes and otherwise switches it, detached, to the Run's branch (which Git refuses to check out as a branch while the Run's worktree holds it), and one that throws away what the editor re-saved and goes back to the branch it was on; a short line says why (a game engine opens the usual project, no new import); front logic tested (commands built from the Project folder and the Run's branch), checked in a browser.
+  - Not done here: a button or a `forgequor try` command that runs them (Icebox).
+
+### Converging Review
+
+A Review round after the first does not know what the previous round said: each Reviewer reads the whole change afresh, so Run #23 needed six rounds, each finding defects that were already there before. Spec: `docs/specs/converging-review.md` (Dogfood Note #19). Tickets come after the human has read the spec.
+
 ### Autopilot
 
 A Run launched on Autopilot has an Orchestrator (a Seat, Claude Opus by default, one session per Run) answer its Gates with traced Delegated Decisions, Directives given at launch, caps, Hand-backs and a Take over button; the final pull request is always merged by the human. Also a Base branch in New Run. Source: the human's wish to run complete Workflows unattended (grilled 2026-11-28). Spec: `docs/specs/autopilot.md`. ADR 0009.
@@ -151,6 +190,8 @@ Several Runs (or the human) leave feature branches that each hold one feature, o
 - Coalesce live "changed" updates so a chatty Agent does not make the UI reload the Run on every event.
 - Tileset atlas: an Asset Request for N tiles delivered as one atlas image (Godot TileSet), instead of one file per tile (M2 grilling).
 - Produce a Run's Asset Requests in parallel instead of one after the other (image generation burns Quota 3-5x faster, so sequential first).
+- A test level for each trap or level entity a feature adds or touches, as some Yet-Another-Platformer traps already have under `game/levels/prototypes/`, so the human can try it at the final Gate in one click; to settle whether it is a Workflow Step, a rule in the Project's builder guide, or part of the spec brief (Dogfood Note #23).
+- Try a Run in the Project's own checkout from a button or a `forgequor try <run>` / `forgequor try --back` command, once `pol-17` shows the commands (Dogfood Note #20).
 - Animated preview of an Animation Strip in the gallery (frames played in a loop, larger than the 4x a 64 px strip gets today), to judge the motion (real strip test, m2-07).
 - Optional first names for the Seats ("Ada, Developer") on the Team page and wherever an Agent is named (Dogfood Note #7, idea, 2026-11-29); needs a field per Seat and a choice of where the name shows.
 - A Check that runs the test suite with no network, so a test reaching out fails by itself (alternative to `ap-09`, with the Verifier Agent).
