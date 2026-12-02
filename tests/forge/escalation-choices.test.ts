@@ -157,19 +157,19 @@ describe("retrying the failed Step", () => {
     expect(stepsOf(again)).toEqual(["draft:done:3", "refine:done:3", "verify:failed:4", "review:waiting:0"]);
   });
 
-  it("tells the Run detail each loop and the passes counted against its limit since the fresh budget", async () => {
+  it("tells the Run detail each loop and the send backs counted against its limit since the fresh budget", async () => {
     const loopOf = (r: RunDetail, id: string) => {
       const s = r.steps.find((x) => x.id === id)!;
-      return { onReject: s.onReject, maxAttempts: s.maxAttempts, counted: s.counted, conditional: s.conditional };
+      return { onReject: s.onReject, maxAttempts: s.maxAttempts, rejections: s.rejections, conditional: s.conditional };
     };
     const r = await escalatedAtChecks();
-    expect(loopOf(r, "verify")).toEqual({ onReject: "draft", maxAttempts: 2, counted: 2, conditional: false });
+    expect(loopOf(r, "verify")).toEqual({ onReject: "draft", maxAttempts: 2, rejections: 2, conditional: false });
     expect(loopOf(r, "draft")).toMatchObject({ onReject: null });
     expect(loopOf(r, "review")).toMatchObject({ onReject: "draft" });
 
-    // The retry gave a fresh budget of 2; verify failed twice more and escalated again, at 2 / 2.
+    // The retry started the send backs from zero: verify failed twice more and escalated again, at 2 / 2 (not at its first failure).
     const again = await decide(openEscalation(r).id, { action: "retry" });
-    expect(loopOf(again, "verify").counted).toBe(2);
+    expect(loopOf(again, "verify").rejections).toBe(2);
     expect(again.steps.map((s) => [s.id, s.runner])).toEqual([["draft", "claude"], ["refine", "claude"], ["verify", null], ["review", null]]);
   });
 

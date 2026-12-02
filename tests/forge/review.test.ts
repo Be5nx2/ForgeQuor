@@ -857,3 +857,35 @@ describe("the Consolidator and tests that leave their sandbox (ap-09)", () => {
     expect(text).toContain(SANDBOXED_TESTS_RULE);
   });
 });
+
+describe("a loop's limit", () => {
+  it("counts the times the Step sent the work back, not the times it passed", async () => {
+    // Run #23: the Checks passed while the Review sent the Developer back, then failed once and escalated at once.
+    const flags = mkdtempSync(join(tmpdir(), "forgequor-loop-"));
+    cleanups.push(() => rmSync(flags, { recursive: true, force: true }));
+    const failing = join(flags, "fail");
+    const { project: p } = await project([`test ! -f ${failing}`]);
+    const base = script([
+      review("changes requested"),
+      () => {
+        writeFileSync(failing, "x");
+        return { status: "succeeded", summary: review("changes requested") };
+      },
+      review("pass"),
+    ]);
+    let developersRun = 0;
+    claude.use((step) => {
+      // The fourth Developer pass fixes what made the Checks fail.
+      if (!isReviewer(step) && !isConsolidator(step) && ++developersRun === 4) rmSync(failing, { force: true });
+      return base(step);
+    });
+
+    const run = await bugfix(p);
+
+    // Developer, Checks pass, Review: changes. Again. Developer, Checks fail (their first send back), Developer, Checks, Review: pass.
+    expect(escalation(run)).toBeUndefined();
+    expect(run.checks.map((c) => c.exitStatus)).toEqual([0, 0, 1, 0]);
+    expect(stepsOf(run)).toEqual(["developer:done", "checks:done", "review:done", "publish:done", "final:running"]);
+    expect(run.steps.filter((s) => s.onReject).map((s) => [s.id, s.rejections])).toEqual([["checks", 1], ["review", 2], ["final", 0]]);
+  });
+});

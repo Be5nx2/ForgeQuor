@@ -262,10 +262,10 @@ export interface StepState {
   attempts: number;
   /** The Step it loops back to when it rejects (`on_reject`); null when it names none. */
   onReject: string | null;
-  /** How many passes its loop allows before an Escalation (`max_attempts`). */
+  /** How many send backs its loop allows before an Escalation (`max_attempts`). */
   maxAttempts: number;
-  /** The passes counted against `maxAttempts` since the human last gave the Step a fresh budget (retry, go back), as the engine counts them. */
-  counted: number;
+  /** The times the Step sent the work back since the human last gave it a fresh budget (retry, go back): what `maxAttempts` caps. */
+  rejections: number;
   /** The Step only runs when the Run has its `when` input (Assets). */
   conditional: boolean;
   /** The Runner its seat works through, from the Run's seats; null for a Step no single seat works (a review, Checks, a Gate). */
