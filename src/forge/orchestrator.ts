@@ -162,7 +162,12 @@ interface Earlier {
   reasoning: string | null;
 }
 
-const bullet = (e: Earlier, i: number) => `${i + 1}. ${e.kind} Gate${e.step ? ` of Step "${e.step}"` : ""}: ${e.decision}${e.feedback ? ` with Feedback: ${e.feedback}` : ""}${e.reasoning ? ` (your reasoning: ${e.reasoning})` : ""}`;
+/** How much of an earlier reasoning a briefing carries, so that it stays small on a long Run. */
+const REASONING_CUT = 500;
+
+const cutReasoning = (s: string) => (s.length > REASONING_CUT ? `${s.slice(0, REASONING_CUT).trimEnd()}…` : s);
+
+const bullet = (e: Earlier, i: number) => `${i + 1}. ${e.kind} Gate${e.step ? ` of Step "${e.step}"` : ""}: ${e.decision}${e.feedback ? ` with Feedback: ${e.feedback}` : ""}${e.reasoning ? ` (your reasoning: ${cutReasoning(e.reasoning)})` : ""}`;
 
 /** What `createOrchestrator` needs of the Forge core. */
 export interface OrchestratorDeps {
@@ -208,7 +213,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   async function load(gateId: number) {
     const { rows } = await pool.query(
       `SELECT g.id AS gate_id, g.run_id, g.iteration, g.step, g.kind, g.reason, g.evidence, g.decided_at, g.handed_back_reason,
-              r.state, r.autopilot, r.orchestrator_session, r.worktree_path, r.title, r.task, r.base_branch, p.default_branch
+              r.state, r.autopilot, r.worktree_path, r.title, r.task, r.base_branch, p.default_branch
        FROM gates g JOIN runs r ON r.id = g.run_id JOIN projects p ON p.id = r.project_id WHERE g.id = $1`,
       [gateId],
     );
@@ -266,6 +271,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   /** The Gate's evidence and the Run's material, as the Orchestrator reads them. */
   async function briefing(row: Record<string, any>, offered: readonly GateAction[], rejections: number, goBack: readonly string[], turns: ConversationState | null, gateMaterial: GateMaterial | null): Promise<string> {
     const autopilot = row.autopilot as AutopilotSettings;
+    // Each Gate starts a fresh session: what the Orchestrator decided before travels here, not in a resumed history (osg-01).
+    const earlier = await earlierDecisions(Number(row.run_id));
     // Scope check: instructed, not enforced — the Gate does not parse the reasoning.
     // The list exists only to serve scope checking; it is absent when Directives are empty.
     const touchedFilesBlock =
@@ -296,6 +303,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       touchedFilesBlock,
       sandboxBlock,
       `The Run: "${row.title}"\n\nTask:\n${row.task}`,
+      `Earlier decisions in this Run:\n${earlier.length ? earlier.map(bullet).join("\n") : "(none yet)"}`,
       `A ${row.kind} Gate is open. ${row.reason}${row.evidence ? `\n\nEvidence:\n${row.evidence}` : ""}`,
       ...(await material(row, turns)),
       gateMaterial?.text ?? null,
@@ -354,21 +362,13 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     return result;
   }
 
-  /** Asks for a decision in the Run's one session: resumed, or started again (told what was decided before) when the Runner lost it. */
-  async function ask(row: Record<string, any>, seat: AgentSeat, prompt: string, signal: AbortSignal, images: string[]): Promise<StepResult> {
-    const runId = Number(row.run_id);
-    let session: { start: true } | { resume: string } = row.orchestrator_session ? { resume: row.orchestrator_session } : { start: true };
-    let result = await call(row, seat, prompt, session, signal, images);
-    if (result.status === "failed" && result.sessionLost && "resume" in session) {
-      const earlier = await earlierDecisions(runId);
-      const seed = `You are taking over a Run whose earlier conversation you no longer remember. The decisions you took so far:\n${earlier.length ? earlier.map(bullet).join("\n") : "(none yet)"}\n\n${prompt}`;
-      session = { start: true };
-      result = await call(row, seat, seed, session, signal, images);
-    }
-    if (result.status === "succeeded" && result.sessionId) {
-      await pool.query("UPDATE runs SET orchestrator_session = $2 WHERE id = $1", [runId, result.sessionId]);
-      row.orchestrator_session = result.sessionId;
-    }
+  /**
+   * Asks for a decision: in a fresh session at a Gate's first try, or resuming `session`, the one that Gate's first try
+   * returned, for its retry. A resume that finds its session lost starts fresh with the same prompt, which is self-contained.
+   */
+  async function ask(row: Record<string, any>, seat: AgentSeat, prompt: string, session: string | null, signal: AbortSignal, images: string[]): Promise<StepResult> {
+    const result = await call(row, seat, prompt, session ? { resume: session } : { start: true }, signal, images);
+    if (result.status === "failed" && result.sessionLost && session) return call(row, seat, prompt, { start: true }, signal, images);
     return result;
   }
 
@@ -416,8 +416,10 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       const before = await snapshotWorktree(row.worktree_path);
       let decision: Decision | undefined;
       let lastProblem = "";
+      // This Gate's own session, for the retry after an invalid answer: kept in memory, never stored.
+      let session: string | null = null;
       for (let tries = 0; tries < 2 && !decision; tries++) {
-        const result = await ask(row, seat, prompt, control.signal, gateMaterial?.images ?? []);
+        const result = await ask(row, seat, prompt, session, control.signal, gateMaterial?.images ?? []);
         if (control.signal.aborted) return;
         // Not the Gate's fault, nor a reason to bother the human: the Run waits for the Quota, then asks again.
         if (result.status === "quota_exhausted") return await deps.pause(runId, result.resetsAt);
@@ -427,6 +429,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           await sweepForbiddenChanges(row.worktree_path, () => false, before.head);
           return await handBack(row, "failed", `The Orchestrator changed files outside the Run Notes, so its answer was not used and they were put back: ${changes.join(", ")}.`);
         }
+        if (result.sessionId) session = result.sessionId;
         const parsed = parseDecision(result.summary, offered, goBackTo, assetIds);
         if (!("problem" in parsed)) decision = parsed;
         else {

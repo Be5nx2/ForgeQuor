@@ -140,8 +140,8 @@ describe("a feature Run on Autopilot", () => {
     // The summary Gate offers confirming: the Orchestrator is told so, and told the conversation so far.
     expect(second!.prompt).toContain(`"action": "confirm"`);
     expect(second!.prompt).toContain("A short hop, as you recommend.");
-    // Its one session is resumed for the next decision.
-    expect(second!.session).toEqual({ resume: expect.any(String) });
+    // Each Gate starts a fresh session (osg-01).
+    expect(second!.session).toEqual({ start: true });
   });
 
   it("hands a complex question with no logical recommendation back, then goes on answering what follows", async () => {
