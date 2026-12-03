@@ -1,6 +1,7 @@
 import type pg from "pg";
 import type { RunnerEvent, StepResult, UsedSettings } from "../runner/runner.js";
 import type { CheckOutcome } from "./checks.js";
+import { consumptionAssignments, consumptionValues } from "./consumption.js";
 import type { GateDecision, Review, ReviewMode, ReviewVerdict } from "./types.js";
 import { createConversationRecords, type ConversationRecords } from "./conversation-records.js";
 import { createStepStates, type StepStates } from "./step-states.js";
@@ -144,7 +145,8 @@ export function createRunRecords(pool: pg.Pool, runId: number, iteration: number
     },
     async finishAttempt(attemptId, result, eventLog) {
       await pool.query(
-        `UPDATE step_attempts SET status = $2, ended_at = now(), summary = $3, error = $4, quota_resets_at = $5, event_log = $6
+        `UPDATE step_attempts SET status = $2, ended_at = now(), summary = $3, error = $4, quota_resets_at = $5, event_log = $6,
+           ${consumptionAssignments(7)}
          WHERE id = $1`,
         [
           attemptId,
@@ -153,6 +155,7 @@ export function createRunRecords(pool: pg.Pool, runId: number, iteration: number
           result.status === "failed" ? result.error : null,
           result.status === "quota_exhausted" ? result.resetsAt : null,
           eventLog,
+          ...consumptionValues(result.consumption),
         ],
       );
     },

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { parseUsage, unknownReading } from "./claude-usage.js";
+import { claudeConsumption } from "./consumption.js";
 import { runCli } from "./process.js";
 import type { QuotaReading, QuotaWindow, Runner, RunnerEvent, StepRequest, StepResult } from "./runner.js";
 
@@ -125,6 +126,7 @@ export function createClaudeRunner(options: ClaudeRunnerOptions = {}): Runner {
       if (step.effort) args.push("--effort", step.effort);
 
       let final: any = null;
+      const messages: any[] = [];
       let rateLimit: any = null;
       const rateLimits = new Map<string, any>();
       const outcome = await runCli({ command: "claude", args, cwd: step.cwd, env: options.env, stdin: step.prompt, signal: step.signal }, (text) => {
@@ -135,6 +137,7 @@ export function createClaudeRunner(options: ClaudeRunnerOptions = {}): Runner {
           try { onEvent(e); } catch { /* a buggy listener must not break the Step */ }
         }
         if (msg?.type === "result") final = msg;
+        if (msg?.type === "result" || msg?.type === "assistant") messages.push(msg);
         if (msg?.type === "rate_limit_event") {
           rateLimit = msg.rate_limit_info;
           if (typeof rateLimit?.rateLimitType === "string") rateLimits.set(rateLimit.rateLimitType, rateLimit);
@@ -143,7 +146,8 @@ export function createClaudeRunner(options: ClaudeRunnerOptions = {}): Runner {
       if (!outcome.ran) return { status: "failed", error: outcome.error };
       const result = interpret(final, rateLimit, outcome, session);
       const quota = partialReading(rateLimits, now());
-      return quota ? { ...result, quota } : result;
+      const consumption = claudeConsumption(messages);
+      return { ...result, ...(quota ? { quota } : {}), ...(consumption ? { consumption } : {}) };
     },
   };
 }

@@ -47,6 +47,20 @@ export interface UsedSettings {
   effort?: string;
 }
 
+/**
+ * What one Step attempt used of its Runner. Input excludes cached tokens (Claude Code's meaning). `costUsd` is the
+ * Runner's own API-equivalent figure, null when it states none (Codex) or the attempt was killed before its total;
+ * `partial` says the counts were summed from the messages of such an attempt, output being then a lower bound.
+ */
+export interface Consumption {
+  inputTokens: number;
+  outputTokens: number;
+  cacheWriteTokens: number;
+  cacheReadTokens: number;
+  costUsd: number | null;
+  partial: boolean;
+}
+
 /** One rolling window of a Quota: how much is used and when it reopens; each is null when the Runner did not say. */
 export interface QuotaWindow {
   percentUsed: number | null;
@@ -74,6 +88,8 @@ export type StepResult = (
 ) & {
   /** What the Step's own output said about the Quota, when it said something (often partial). */
   quota?: QuotaReading;
+  /** What the Step used, when its output had anything to count. */
+  consumption?: Consumption;
 };
 
 /** The seam between Forge core and an AI tool (Claude Code, Codex). */

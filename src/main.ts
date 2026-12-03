@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createGhCodeHost } from "./codehost/gh.js";
+import { backfillConsumption } from "./forge/consumption.js";
 import { createForge } from "./forge/forge.js";
 import { notifierFromEnv } from "./forge/notifier.js";
 import { readCatalog } from "./runner/catalog.js";
@@ -35,6 +36,9 @@ execFileSync("npm", ["run", "build:web", "--silent"], { cwd: root, stdio: "inher
 const pool = createPool(databaseUrl);
 const applied = await migrate(pool);
 console.log(applied.length ? `Applied migrations: ${applied.join(", ")}` : "Database up to date.");
+// The attempts recorded before their Consumption was stored get it once from their logs (sc-01).
+const counted = await backfillConsumption(pool);
+if (counted) console.log(`Counted the Consumption of ${counted} earlier Step attempts.`);
 
 const tools = await checkTools();
 for (const t of tools) console.log(`${t.status === "ok" ? "✓" : "✗"} ${t.tool}: ${t.detail}`);

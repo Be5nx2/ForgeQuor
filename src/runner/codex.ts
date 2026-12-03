@@ -1,3 +1,4 @@
+import { codexConsumption } from "./consumption.js";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -149,13 +150,15 @@ export function createCodexRunner(options: CodexRunnerOptions = {}): Runner {
 
     async run(step: StepRequest, onEvent): Promise<StepResult> {
       let threadId: string | null = null;
-      const result = await runStep(step, onEvent, (id) => (threadId = id));
+      const turns: any[] = [];
+      const result = await runStep(step, onEvent, (id) => (threadId = id), (turn) => turns.push(turn));
       const quota = sessionQuota(env, threadId, now());
-      return quota ? { ...result, quota } : result;
+      const consumption = codexConsumption(turns);
+      return { ...result, ...(quota ? { quota } : {}), ...(consumption ? { consumption } : {}) };
     },
   };
 
-  async function runStep(step: StepRequest, onEvent: (e: RunnerEvent) => void, onThread: (id: string) => void): Promise<StepResult> {
+  async function runStep(step: StepRequest, onEvent: (e: RunnerEvent) => void, onThread: (id: string) => void, onTurn: (msg: any) => void): Promise<StepResult> {
     if (step.session) return { status: "failed", error: "The Codex Runner cannot keep a session, which this Step needs: set the Agent's seat to the claude Runner." };
     const args = [
       "exec",
@@ -199,7 +202,10 @@ export function createCodexRunner(options: CodexRunnerOptions = {}): Runner {
       if (msg?.type === "thread.started") onThread((threadId = msg.thread_id ?? threadId)!);
       // The session file has its turn context by the time the turn starts; if not, it is read again at the end.
       if (msg?.type === "turn.started") reportUsed();
-      if (msg?.type === "turn.completed") completed = true;
+      if (msg?.type === "turn.completed") {
+        completed = true;
+        onTurn(msg);
+      }
       if (msg?.type === "turn.failed") failure = msg.error?.message ?? "the turn failed";
       else if (msg?.type === "error") lastError = msg.message ?? "Codex reported an error";
       if (msg?.type === "item.completed" && msg.item?.type === "agent_message") lastMessage = String(msg.item.text ?? "");
