@@ -144,6 +144,10 @@ _Avoid_: Credits, rate limit, usage
 What Forgequor last learned about one **Runner**'s **Quota**: for each window (five-hour, weekly) the percent used and the reset time, either possibly unknown; whether it is exhausted; and when it was read. A reading that knows nothing is "unknown".
 _Avoid_: Quota status, usage snapshot
 
+**Consumption**:
+What one **Step** attempt used of its **Runner**: input, output, cache write and cache read tokens, and the cost in dollars when the Runner states one (Claude Code does, Codex does not). It is partial when the attempt was killed before the Runner reported its total: the tokens are then counted from the messages it had written, and the cost is unknown. A **Run**'s Consumption is the sum of its attempts', per **Runner**, since each Runner draws on its own **Quota**.
+_Avoid_: Usage (that word belongs to the **Quota**), spend, cost alone
+
 **Skill**:
 A packaged set of instructions an **Agent** follows for one kind of work.
 _Avoid_: Prompt, command, recipe
