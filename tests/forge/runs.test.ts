@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type pg from "pg";
+import { backfillConsumption } from "../../src/forge/consumption.js";
 import { createForge, type Forge, type ForgeDeps, type Project, type RunDetail, type RunUpdate } from "../../src/forge/forge.js";
 import { createTestDatabase } from "../harness/database.js";
 import { createFakeCodeHost } from "../harness/fake-codehost.js";
@@ -1833,5 +1834,56 @@ describe("a rejection racing an abandon", () => {
     expect(codeHost.pullRequests[0]!.state).toBe("closed");
     // Whatever Developer the rejection got to start was told to stop.
     if (signal) expect(signal.aborted).toBe(true);
+  });
+});
+
+describe("the Consumption of each attempt (sc-01)", () => {
+  const used = { inputTokens: 4, outputTokens: 47, cacheWriteTokens: 1200, cacheReadTokens: 1000, costUsd: null, partial: true };
+
+  it("stores what an attempt used, even one that failed, and shows it in the Run detail", async () => {
+    const { project } = await projectWithRemote();
+    runner.use(() => ({ status: "failed", error: "claude was killed by SIGTERM", consumption: used }));
+
+    const run = await runToEnd(project);
+
+    expect(run.attempts).toMatchObject([{ status: "failed", consumption: used }]);
+  });
+
+  it("shows no Consumption for an attempt whose Runner had nothing to count", async () => {
+    const { project } = await projectWithRemote();
+
+    const run = await runToEnd(project);
+
+    expect(run.attempts).toMatchObject([{ status: "succeeded", consumption: null }]);
+  });
+
+  it("counts the attempts recorded before, once, from their logs", async () => {
+    const { project } = await projectWithRemote();
+    const run = await runToEnd(project);
+    const line = (o: unknown) => JSON.stringify(o);
+    const claudeLog = [
+      line({ type: "system", subtype: "init" }),
+      line({ type: "result", is_error: false, result: "ok", usage: { input_tokens: 2, output_tokens: 10, cache_creation_input_tokens: 30, cache_read_input_tokens: 400 }, total_cost_usd: 0.25 }),
+    ].join("\n");
+    const codexLog = line({ type: "turn.completed", usage: { input_tokens: 100, cached_input_tokens: 60, output_tokens: 5 } });
+    const old = async (runnerName: string, log: string) =>
+      (
+        await pool.query(
+          `INSERT INTO step_attempts (run_id, iteration, step, attempt, runner, status, ended_at, event_log)
+           VALUES ($1, 1, 'developer', 9, $2, 'succeeded', now(), $3) RETURNING id`,
+          [run.id, runnerName, log],
+        )
+      ).rows[0].id;
+    const ids = [await old("claude", claudeLog), await old("codex", codexLog), await old("claude", "not json")].map(Number);
+
+    expect(await backfillConsumption(pool)).toBe(3);
+    expect(await backfillConsumption(pool)).toBe(0);
+
+    const after = (await forge.getRun(run.id)).attempts.filter((a) => ids.includes(a.id));
+    expect(after.map((a) => a.consumption)).toEqual([
+      { inputTokens: 2, outputTokens: 10, cacheWriteTokens: 30, cacheReadTokens: 400, costUsd: 0.25, partial: false },
+      { inputTokens: 40, outputTokens: 5, cacheWriteTokens: 0, cacheReadTokens: 60, costUsd: null, partial: false },
+      null,
+    ]);
   });
 });

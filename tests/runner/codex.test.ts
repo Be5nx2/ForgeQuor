@@ -49,7 +49,7 @@ describe("Codex Runner", () => {
       stdout: [started, turnStarted, message("On it."), fileChange, message("All done."), completed],
     });
 
-    expect(result).toEqual({ status: "succeeded", summary: "All done.", files: [] });
+    expect(result).toMatchObject({ status: "succeeded", summary: "All done.", files: [] });
     expect(events.map((e) => e.kind)).toEqual(["other", "other", "text", "tool", "text", "other"]);
     expect(events.map((e) => e.raw)).toEqual([started, turnStarted, message("On it."), fileChange, message("All done."), completed]);
     expect(events.find((e) => e.kind === "text")!.summary).toBe("On it.");
@@ -129,7 +129,7 @@ describe("Codex Runner", () => {
       ["exec-a.png", "exec-b.png"],
     );
 
-    expect(result).toEqual({ status: "succeeded", summary: "Drew it.", files: paths });
+    expect(result).toMatchObject({ status: "succeeded", summary: "Drew it.", files: paths });
     expect(events.filter((e) => e.summary.startsWith("image generated")).map((e) => e.summary)).toEqual([
       "image generated: exec-a.png",
       "image generated: exec-b.png",
@@ -164,7 +164,7 @@ describe("Codex Runner", () => {
       stdout: [started, message("I could not draw it: the image generation usage limit was reached."), completed],
     });
 
-    expect(result).toEqual({ status: "quota_exhausted", resetsAt: null });
+    expect(result).toMatchObject({ status: "quota_exhausted", resetsAt: null });
   });
 
   it("does not mistake a finished image Step that talks about a limit for an exhausted Quota", async () => {
@@ -395,5 +395,21 @@ describe("Codex Runner: what the Step really used (pol-10)", () => {
 
     expect(missing.events.some((e) => e.used)).toBe(false);
     expect(bare.events.some((e) => e.used)).toBe(false);
+  });
+});
+
+describe("Codex Runner: the Consumption of a Step (sc-01)", () => {
+  const turn = (input: number, cached: number, output: number) =>
+    line({ type: "turn.completed", usage: { input_tokens: input, cached_input_tokens: cached, cache_write_input_tokens: 0, output_tokens: output, reasoning_output_tokens: 25 } });
+
+  it("counts cached input as cache read, apart from the input, and states no cost", async () => {
+    const { result } = await runStep({ stdout: [started, turnStarted, message("Done."), turn(155557, 113536, 1002)] });
+    expect(result.consumption).toEqual({ inputTokens: 42021, outputTokens: 1002, cacheWriteTokens: 0, cacheReadTokens: 113536, costUsd: null, partial: false });
+  });
+
+  it("reports no Consumption when killed before any turn completed", async () => {
+    const { result } = await runStep({ stdout: [started, turnStarted, message("On it.")], killWith: "SIGKILL" });
+    expect(result.status).toBe("failed");
+    expect(result.consumption).toBeUndefined();
   });
 });

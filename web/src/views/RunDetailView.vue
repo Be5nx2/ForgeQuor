@@ -8,6 +8,7 @@ import { approveAllOf, draftsFor, gateSummary, isComplete, verdictsOf, waitingKe
 import { accumulate, groupThinking, type LiveKind } from "../liveEventsGrouping";
 import { autopilotMeta, canTakeOver } from "../autopilot";
 import { classifySummary, indentedIfJson } from "../attemptSummary";
+import { consumptionLine, runConsumption, totalLine } from "../consumption";
 import { agentLabel, gateTitle, orchestratorDeciding, railOf, runnerLabel, resolveSelection, stepViewOf, tabStatus, type AttemptTab, type FollowUp } from "../runDetail";
 import AssetGallery from "../components/AssetGallery.vue";
 import ConversationReply from "../components/ConversationReply.vue";
@@ -189,6 +190,7 @@ onUnmounted(() => stopFollowing?.());
           <span v-if="autopilotMeta(run)">Autopilot <b>{{ autopilotMeta(run) }}</b></span>
           <span v-if="run.trackerRef">Tracker <b>{{ run.trackerRef }}</b></span>
           <span>Started <b>{{ new Date(run.createdAt).toLocaleString() }}</b></span>
+          <span v-for="t in runConsumption(run.attempts)" :key="t.runner" class="consumption">Consumption <b>{{ totalLine(t) }}</b></span>
         </div>
       </div>
       <div class="head-side">
@@ -337,6 +339,7 @@ onUnmounted(() => stopFollowing?.());
                 <StatusChip :status="attemptStatus(a.status)" />
                 <template v-if="r"><StatusChip :status="verdictStatus(r.verdict)" /><span v-if="r.final" class="badge">final</span></template>
                 <span class="muted">{{ time(a.startedAt) }}<span v-if="a.endedAt"> → {{ time(a.endedAt) }}</span></span>
+                <span v-if="consumptionLine(a.consumption)" class="muted consumption">{{ consumptionLine(a.consumption) }}</span>
               </p>
               <LiveLog v-if="a.status === 'running'" :lines="liveOf(a.id)" />
               <pre v-if="a.error">{{ a.error }}</pre>

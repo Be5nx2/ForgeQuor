@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseRateLimits, readRateLimits } from "./codex-quota.js";
 import { runCli } from "./process.js";
-import type { QuotaReading, QuotaWindow, Runner, RunnerEvent, StepRequest, StepResult, UsedSettings } from "./runner.js";
+import type { Consumption, QuotaReading, QuotaWindow, Runner, RunnerEvent, StepRequest, StepResult, UsedSettings } from "./runner.js";
 
 export interface CodexRunnerOptions {
   /** Environment for the subprocess (defaults to the current one). `CODEX_HOME` is honoured. */
@@ -133,6 +133,26 @@ function sessionSettings(env: NodeJS.ProcessEnv, threadId: string | null): UsedS
  * Drives `codex exec` headless (JSON events) in the Step's directory, on the user's subscription. Unlike the Claude
  * Runner it is sandboxed: it can write only inside the worktree, and never waits for an approval (ADR 0006).
  */
+const count = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? n : 0);
+
+/**
+ * The Consumption of a Codex Step from its parsed output lines: the sum of its `turn.completed` usages, with the cached
+ * input (which Codex counts inside the input) as cache read. Codex states no cost. Undefined when no turn completed.
+ */
+export function codexConsumption(messages: readonly any[]): Consumption | undefined {
+  const turns = messages.filter((m) => m?.type === "turn.completed" && m.usage);
+  if (turns.length === 0) return undefined;
+  const sum: Consumption = { inputTokens: 0, outputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0, costUsd: null, partial: false };
+  for (const { usage: u } of turns) {
+    const cached = count(u.cached_input_tokens);
+    sum.inputTokens += Math.max(0, count(u.input_tokens) - cached);
+    sum.cacheReadTokens += cached;
+    sum.cacheWriteTokens += count(u.cache_write_input_tokens);
+    sum.outputTokens += count(u.output_tokens);
+  }
+  return sum;
+}
+
 export function createCodexRunner(options: CodexRunnerOptions = {}): Runner {
   const env = options.env ?? process.env;
   const now = options.now ?? (() => new Date());
@@ -149,13 +169,15 @@ export function createCodexRunner(options: CodexRunnerOptions = {}): Runner {
 
     async run(step: StepRequest, onEvent): Promise<StepResult> {
       let threadId: string | null = null;
-      const result = await runStep(step, onEvent, (id) => (threadId = id));
+      const turns: any[] = [];
+      const result = await runStep(step, onEvent, (id) => (threadId = id), (turn) => turns.push(turn));
       const quota = sessionQuota(env, threadId, now());
-      return quota ? { ...result, quota } : result;
+      const consumption = codexConsumption(turns);
+      return { ...result, ...(quota ? { quota } : {}), ...(consumption ? { consumption } : {}) };
     },
   };
 
-  async function runStep(step: StepRequest, onEvent: (e: RunnerEvent) => void, onThread: (id: string) => void): Promise<StepResult> {
+  async function runStep(step: StepRequest, onEvent: (e: RunnerEvent) => void, onThread: (id: string) => void, onTurn: (msg: any) => void): Promise<StepResult> {
     if (step.session) return { status: "failed", error: "The Codex Runner cannot keep a session, which this Step needs: set the Agent's seat to the claude Runner." };
     const args = [
       "exec",
@@ -199,7 +221,10 @@ export function createCodexRunner(options: CodexRunnerOptions = {}): Runner {
       if (msg?.type === "thread.started") onThread((threadId = msg.thread_id ?? threadId)!);
       // The session file has its turn context by the time the turn starts; if not, it is read again at the end.
       if (msg?.type === "turn.started") reportUsed();
-      if (msg?.type === "turn.completed") completed = true;
+      if (msg?.type === "turn.completed") {
+        completed = true;
+        onTurn(msg);
+      }
       if (msg?.type === "turn.failed") failure = msg.error?.message ?? "the turn failed";
       else if (msg?.type === "error") lastError = msg.message ?? "Codex reported an error";
       if (msg?.type === "item.completed" && msg.item?.type === "agent_message") lastMessage = String(msg.item.text ?? "");
