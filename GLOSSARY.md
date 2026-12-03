@@ -211,7 +211,7 @@ A setting of one **Run**, chosen at launch and frozen with it, under which an **
 _Avoid_: Auto mode, unattended Run, headless Run
 
 **Orchestrator**:
-The **Seat** (Claude Opus by default) that answers **Gates** on **Autopilot**, in one session kept for the whole **Run**. It reads what the other **Agents** produced, may change nothing, and answers only through a **Delegated Decision**.
+The **Seat** that answers **Gates** on **Autopilot**. It reads what the other **Agents** produced, may change nothing, and answers only through a **Delegated Decision**.
 _Avoid_: Conductor (that is the **Agent** that would choose and launch **Runs**), supervisor, auto-approver
 
 **Delegated Decision**:

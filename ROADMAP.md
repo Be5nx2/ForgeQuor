@@ -80,7 +80,7 @@ The human sees the Claude Quota fall but not what used it; measuring it meant re
 
 The Orchestrator resumes one session for the whole Run, so each decision rewrites the growing history to the cache: about 0.66 $ per decision on Runs 13 to 25, on Opus. Spec: `docs/specs/orchestrator-session-per-gate.md`, decision in ADR 0010.
 
-- [ ] `osg-01` **Each Gate starts a fresh Orchestrator session, on Sonnet by default**: the Orchestrator decides each Gate from a self-contained briefing that lists its earlier decisions in the Run.
+- [x] `osg-01` **Each Gate starts a fresh Orchestrator session, on Sonnet by default**: the Orchestrator decides each Gate from a self-contained briefing that lists its earlier decisions in the Run.
   - Spec: `docs/specs/orchestrator-session-per-gate.md`
   - Blocked by: `sc-01` (to measure the change)
   - Acceptance: each Gate starts a fresh session; its briefing lists the Orchestrator's earlier decisions of the Run (Gate kind, Step, decision, Feedback, reasoning cut to about 500 characters), or says none yet; the retry after an invalid answer resumes that Gate's session, and a lost one there starts fresh with the same briefing; the "session lost" seed path and the Run's stored session are removed (migration), and Runs on Autopilot carry on at their next Gate; the Orchestrator Seat defaults to Sonnet, effort high, saved Seat settings kept; the glossary's Orchestrator entry updated; Forge tests (two Gates, two fresh sessions, the second listing the first decision; invalid-answer retry resumes; default Seat).

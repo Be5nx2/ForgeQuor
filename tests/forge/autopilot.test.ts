@@ -98,7 +98,7 @@ describe("a bugfix Run on Autopilot", () => {
 
     const run = await autopilotRun(p);
 
-    expect(run.attempts.filter((a) => a.step === "orchestrator").map((a) => [a.stepId, a.runner, a.model, a.effort, a.status])).toEqual([["final", "claude", "opus", "high", "succeeded"]]);
+    expect(run.attempts.filter((a) => a.step === "orchestrator").map((a) => [a.stepId, a.runner, a.model, a.effort, a.status])).toEqual([["final", "claude", "sonnet", "high", "succeeded"]]);
   });
 
   it("records the model its Runner reports over the seat's name for it (pol-10)", async () => {
@@ -142,7 +142,7 @@ describe("a bugfix Run on Autopilot", () => {
     const [call] = orchestratorCalls();
     expect(call!.readonly).toBe(true);
     expect(call!.cwd).toBe(run.worktreePath);
-    expect(call!.model).toBe("opus");
+    expect(call!.model).toBe("sonnet");
     expect(call!.prompt).toContain("Never touch the save format.");
     expect(call!.prompt).toContain("The player cannot jump twice.");
     expect(call!.prompt).toContain("What the Developer did.");
@@ -316,7 +316,7 @@ describe("a bugfix Run on Autopilot", () => {
     expect(existsSync(join(run.worktreePath!, ".forgequor", "orchestrator-notes.md"))).toBe(true);
   });
 
-  it("keeps one session for the Run and resumes it at each decision", async () => {
+  it("starts a fresh session at each Gate (osg-01)", async () => {
     const p = await project();
     team([reject(), approve()]);
 
@@ -324,27 +324,56 @@ describe("a bugfix Run on Autopilot", () => {
 
     const [first, second] = orchestratorCalls();
     expect(first!.session).toEqual({ start: true });
-    expect(second!.session).toEqual({ resume: expect.stringMatching(/^fake-session-/) });
+    expect(second!.session).toEqual({ start: true });
   });
 
-  it("starts a new session seeded with the Delegated Decisions and the Directives when the Runner lost it", async () => {
+  it("tells each Gate's fresh session the decisions it took earlier in the Run, their reasoning cut short (osg-01)", async () => {
+    const p = await project();
+    const long = `No test covers the second jump. ${"x".repeat(900)}END-OF-REASONING`;
+    team([reject("Add a test.", long), approve()]);
+
+    const run = await autopilotRun(p, { enabled: true, directives: "Be strict about tests." });
+
+    expect(run.state).toBe("approved");
+    const [first, second] = orchestratorCalls();
+    expect(first!.prompt).toMatch(/Earlier decisions in this Run:\n\(none yet\)/);
+    expect(second!.prompt).toContain("Earlier decisions in this Run:\n1. final Gate");
+    for (const text of ["reject with Feedback: Add a test.", "No test covers the second jump.", "Be strict about tests."]) expect(second!.prompt).toContain(text);
+    expect(second!.prompt).not.toContain("END-OF-REASONING");
+  });
+
+  it("resumes its own Gate's session to ask again after an invalid answer (osg-01)", async () => {
+    const p = await project();
+    team([reject(), "I think it looks fine.", approve()]);
+
+    const run = await autopilotRun(p);
+
+    expect(run.state).toBe("approved");
+    const [first, second, retry] = orchestratorCalls();
+    expect([first!.session, second!.session]).toEqual([{ start: true }, { start: true }]);
+    const [, secondGateSession] = [...claude.sessions];
+    expect(retry!.session).toEqual({ resume: secondGateSession });
+    expect(retry!.prompt).toMatch(/not valid/);
+  });
+
+  it("starts the retry fresh, with the briefing and the correction, when its Gate's session was lost (osg-01)", async () => {
     const p = await project();
     team([
-      // The Runner forgets its sessions right after the first decision.
       () => {
         claude.forgetSessions();
-        return { status: "succeeded", summary: JSON.stringify(reject("Add a test.", "No test covers it.")) };
+        return { status: "succeeded", summary: "Looks fine." };
       },
-      approve(),
+      approve("Fine now."),
     ]);
 
     const run = await autopilotRun(p, { enabled: true, directives: "Be strict about tests." });
 
     expect(run.state).toBe("approved");
-    const [, second, third] = orchestratorCalls();
-    expect(second!.session).toEqual({ resume: expect.any(String) });
-    expect(third!.session).toEqual({ start: true });
-    for (const text of ["Add a test.", "No test covers it.", "Be strict about tests."]) expect(third!.prompt).toContain(text);
+    const [, lost, fresh] = orchestratorCalls();
+    expect(lost!.session).toEqual({ resume: expect.any(String) });
+    expect(fresh!.session).toEqual({ start: true });
+    expect(fresh!.prompt).toBe(lost!.prompt);
+    for (const text of ["not valid", "Be strict about tests.", "Earlier decisions in this Run"]) expect(fresh!.prompt).toContain(text);
   });
 
   it("lets a human decision win over a decision the Orchestrator is still working on", async () => {
@@ -461,9 +490,9 @@ describe("launching on Autopilot", () => {
     expect((await forge.getRun(started.id)).autopilot).toBeNull();
   });
 
-  it("lists the Orchestrator among the Team's seats: Claude, Opus, high effort", async () => {
+  it("lists the Orchestrator among the Team's seats: Claude, Sonnet, high effort", async () => {
     const seat = (await forge.team()).seats.find((s) => s.seat === "orchestrator");
-    expect(seat).toMatchObject({ runner: { value: "claude", source: "default" }, model: { value: "opus", source: "default" }, effort: { value: "high", source: "default" } });
+    expect(seat).toMatchObject({ runner: { value: "claude", source: "default" }, model: { value: "sonnet", source: "default" }, effort: { value: "high", source: "default" } });
   });
 });
 

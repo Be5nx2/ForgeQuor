@@ -23,8 +23,8 @@ export const DEFAULT_RUNNERS: Record<SeatName, RunnerName> = {
   orchestrator: "claude",
 };
 
-/** What a seat is set to when nothing says otherwise, besides its Runner: the Orchestrator judges work, so it is an Opus-class model thinking hard. */
-export const DEFAULT_MODELS: Partial<Record<SeatName, string>> = { orchestrator: "opus" };
+/** What a seat is set to when nothing says otherwise, besides its Runner: the Orchestrator judges work, so it thinks hard, on Sonnet to spare the Quota (ADR 0010). */
+export const DEFAULT_MODELS: Partial<Record<SeatName, string>> = { orchestrator: "sonnet" };
 export const DEFAULT_EFFORTS: Partial<Record<SeatName, string>> = { orchestrator: "high" };
 
 /** What the human set for a seat; `runner` is kept as written so that a wrong name can be told back to them. */

@@ -96,7 +96,7 @@ describe("the Team", () => {
     const team = await forgeWith().team();
 
     expect(team.seats).toHaveLength(9);
-    expect(seat(team, "orchestrator")).toMatchObject({ runner: { value: "claude", source: "default" }, model: { value: "opus", source: "default" }, effort: { value: "high", source: "default" } });
+    expect(seat(team, "orchestrator")).toMatchObject({ runner: { value: "claude", source: "default" }, model: { value: "sonnet", source: "default" }, effort: { value: "high", source: "default" } });
     expect(seat(team, "reviewer-b").runner).toEqual({ value: "codex", source: "default" });
     expect(team.catalog.claude.models.map((m) => m.id)).toEqual(["opus", "sonnet", "haiku"]);
     expect(team.catalog.claude.fallback).toBe(true);
@@ -120,6 +120,15 @@ describe("the Team", () => {
 
     const cleared = await forgeWith().changeSeat("developer", { model: null });
     expect(seat(cleared, "developer")).toMatchObject({ runner: { value: "codex", source: "team" }, model: { value: null, source: "default" } });
+  });
+
+  it("keeps an Orchestrator Seat the human saved on Opus over the Sonnet default (osg-01)", async () => {
+    await forgeWith().changeSeat("orchestrator", { model: "opus" });
+    try {
+      expect(seat(await forgeWith().team(), "orchestrator")).toMatchObject({ model: { value: "opus", source: "team" }, effort: { value: "high", source: "default" } });
+    } finally {
+      await forgeWith().changeSeat("orchestrator", { model: null });
+    }
   });
 
   it("refuses an unknown seat, an unknown Runner, and an empty change, saving nothing", async () => {
