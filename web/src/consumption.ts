@@ -11,7 +11,7 @@ export interface RunnerTotal extends Consumption {
 function short(n: number): string {
   const unit = (value: number, suffix: string) => `${value >= 10 ? Math.round(value) : Math.round(value * 10) / 10}${suffix}`;
   if (n < 1000) return String(n);
-  if (n < 1_000_000) return unit(n / 1000, "k");
+  if (Math.round(n / 1000) < 1000) return unit(n / 1000, "k");
   return unit(n / 1_000_000, "M");
 }
 

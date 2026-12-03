@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { parseUsage, unknownReading } from "./claude-usage.js";
+import { claudeConsumption } from "./consumption.js";
 import { runCli } from "./process.js";
-import type { Consumption, QuotaReading, QuotaWindow, Runner, RunnerEvent, StepRequest, StepResult } from "./runner.js";
+import type { QuotaReading, QuotaWindow, Runner, RunnerEvent, StepRequest, StepResult } from "./runner.js";
 
 export interface ClaudeRunnerOptions {
   /** Environment for the subprocess (defaults to the current one). */
@@ -23,25 +24,6 @@ function partialReading(infos: Map<string, any>, readAt: Date): QuotaReading | n
   const window = (info: any): QuotaWindow => ({ percentUsed: null, resetsAt: fromEpochSeconds(info?.resetsAt) });
   const weekly = [...infos].find(([type]) => /^seven_day/.test(type))?.[1];
   return { fiveHour: window(infos.get("five_hour")), weekly: window(weekly), exhausted: [...infos.values()].some((i) => i?.status === "rejected"), readAt };
-}
-
-const count = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? n : 0);
-
-/**
- * The Consumption of a Claude Code Step from its parsed output lines: the `result` line's usage and cost, or, for a
- * Step killed before it, the usage of its `assistant` lines, the last one of each message (every content block
- * repeats its message's usage), partial and without a cost. Undefined when there is nothing to count.
- */
-export function claudeConsumption(messages: readonly any[]): Consumption | undefined {
-  const tokens = (u: any) => ({ inputTokens: count(u?.input_tokens), outputTokens: count(u?.output_tokens), cacheWriteTokens: count(u?.cache_creation_input_tokens), cacheReadTokens: count(u?.cache_read_input_tokens) });
-  const final = messages.find((m) => m?.type === "result" && m.usage);
-  if (final) return { ...tokens(final.usage), costUsd: typeof final.total_cost_usd === "number" ? final.total_cost_usd : null, partial: false };
-  const perMessage = new Map<string, any>();
-  for (const m of messages) if (m?.type === "assistant" && m.message?.usage) perMessage.set(String(m.message.id ?? perMessage.size), m.message.usage);
-  if (perMessage.size === 0) return undefined;
-  const sum = { inputTokens: 0, outputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0 };
-  for (const u of perMessage.values()) for (const [k, v] of Object.entries(tokens(u))) sum[k as keyof typeof sum] += v;
-  return { ...sum, costUsd: null, partial: true };
 }
 
 /** Claude Code tools that block on a human, which a headless Step cannot have. */

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { StepAttempt } from "../../web/src/api.js";
 import { consumptionLine, runConsumption, totalLine } from "../../web/src/consumption.js";
 
 const full = { inputTokens: 2, outputTokens: 1228, cacheWriteTokens: 3561, cacheReadTokens: 153959, costUsd: 0.1433, partial: false };
@@ -18,13 +19,17 @@ describe("consumptionLine", () => {
     expect(consumptionLine(codex)).toBe("in 42k · out 1k · cache write 0 · cache read 114k");
   });
 
+  it("goes to millions rather than show a thousand thousands", () => {
+    expect(consumptionLine({ ...codex, cacheReadTokens: 999_999 })).toBe("in 42k · out 1k · cache write 0 · cache read 1M");
+  });
+
   it("shows nothing for an attempt with nothing counted", () => {
     expect(consumptionLine(null)).toBeNull();
   });
 });
 
 describe("runConsumption", () => {
-  const attempt = (runner: string, consumption: typeof full | null) => ({ runner, consumption });
+  const attempt = (runner: string, consumption: StepAttempt["consumption"]) => ({ runner, consumption });
 
   it("sums the Run's attempts per Runner, the cost over the attempts that state one, and says when one is partial", () => {
     const totals = runConsumption([attempt("claude", full), attempt("claude", killed), attempt("codex", codex), attempt("claude", null), attempt("codex", codex)]);

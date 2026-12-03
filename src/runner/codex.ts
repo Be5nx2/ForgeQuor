@@ -1,9 +1,10 @@
+import { codexConsumption } from "./consumption.js";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseRateLimits, readRateLimits } from "./codex-quota.js";
 import { runCli } from "./process.js";
-import type { Consumption, QuotaReading, QuotaWindow, Runner, RunnerEvent, StepRequest, StepResult, UsedSettings } from "./runner.js";
+import type { QuotaReading, QuotaWindow, Runner, RunnerEvent, StepRequest, StepResult, UsedSettings } from "./runner.js";
 
 export interface CodexRunnerOptions {
   /** Environment for the subprocess (defaults to the current one). `CODEX_HOME` is honoured. */
@@ -133,26 +134,6 @@ function sessionSettings(env: NodeJS.ProcessEnv, threadId: string | null): UsedS
  * Drives `codex exec` headless (JSON events) in the Step's directory, on the user's subscription. Unlike the Claude
  * Runner it is sandboxed: it can write only inside the worktree, and never waits for an approval (ADR 0006).
  */
-const count = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? n : 0);
-
-/**
- * The Consumption of a Codex Step from its parsed output lines: the sum of its `turn.completed` usages, with the cached
- * input (which Codex counts inside the input) as cache read. Codex states no cost. Undefined when no turn completed.
- */
-export function codexConsumption(messages: readonly any[]): Consumption | undefined {
-  const turns = messages.filter((m) => m?.type === "turn.completed" && m.usage);
-  if (turns.length === 0) return undefined;
-  const sum: Consumption = { inputTokens: 0, outputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0, costUsd: null, partial: false };
-  for (const { usage: u } of turns) {
-    const cached = count(u.cached_input_tokens);
-    sum.inputTokens += Math.max(0, count(u.input_tokens) - cached);
-    sum.cacheReadTokens += cached;
-    sum.cacheWriteTokens += count(u.cache_write_input_tokens);
-    sum.outputTokens += count(u.output_tokens);
-  }
-  return sum;
-}
-
 export function createCodexRunner(options: CodexRunnerOptions = {}): Runner {
   const env = options.env ?? process.env;
   const now = options.now ?? (() => new Date());
