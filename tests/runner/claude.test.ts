@@ -296,3 +296,27 @@ describe("Claude Runner: what the Step really used (pol-10)", () => {
     expect(events.every((e) => e.used === undefined)).toBe(true);
   });
 });
+
+describe("Claude Runner: the Consumption of a Step (sc-01)", () => {
+  const usage = (input: number, output: number, write: number, read: number) => ({ input_tokens: input, output_tokens: output, cache_creation_input_tokens: write, cache_read_input_tokens: read });
+  const assistant = (id: string, u: ReturnType<typeof usage>) => line({ type: "assistant", message: { id, content: [{ type: "text", text: "…" }], usage: u } });
+
+  it("reports the result line's tokens and cost", async () => {
+    const result = line({ type: "result", subtype: "success", is_error: false, result: "Done.", usage: usage(2, 1228, 3561, 153959), total_cost_usd: 0.1433 });
+    const { result: r } = await runStep({ stdout: [init, assistant("m1", usage(2, 1, 3561, 153959)), result] });
+    expect(r.consumption).toEqual({ inputTokens: 2, outputTokens: 1228, cacheWriteTokens: 3561, cacheReadTokens: 153959, costUsd: 0.1433, partial: false });
+  });
+
+  it("counts a killed Step from its messages, once per message, as partial and without a cost", async () => {
+    const { result } = await runStep({
+      stdout: [init, assistant("m1", usage(3, 1, 1000, 0)), assistant("m1", usage(3, 40, 1000, 0)), assistant("m2", usage(1, 7, 200, 1000))],
+      killWith: "SIGKILL",
+    });
+    expect(result).toMatchObject({ status: "failed", consumption: { inputTokens: 4, outputTokens: 47, cacheWriteTokens: 1200, cacheReadTokens: 1000, costUsd: null, partial: true } });
+  });
+
+  it("reports no Consumption when the output has nothing to count", async () => {
+    const { result } = await runStep({ stdout: [init, assistantText("Hi."), resultOk] });
+    expect(result.consumption).toBeUndefined();
+  });
+});

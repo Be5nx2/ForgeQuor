@@ -3,7 +3,7 @@
  * web UI type-checks against it too, so the server and the UI can never disagree (over JSON, a Date arrives as a string).
  * It imports only types, and only from the Runner port, which imports nothing.
  */
-import type { QuotaReading } from "../runner/runner.js";
+import type { Consumption, QuotaReading } from "../runner/runner.js";
 
 export type { QuotaReading, QuotaWindow } from "../runner/runner.js";
 
@@ -183,6 +183,8 @@ export interface StepAttempt {
   error: string | null;
   quotaResetsAt: Date | null;
   eventLog: string;
+  /** What the attempt used of its Runner; null when there was nothing to count, and while it runs. */
+  consumption: Consumption | null;
 }
 
 export interface CheckResult {

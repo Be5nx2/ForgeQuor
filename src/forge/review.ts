@@ -35,6 +35,23 @@ export const SANDBOXED_TESTS_RULE =
   "Allowed: a local bare remote or a repository in a temporary folder, the test database the suite sets up, a bounded poll for a child process or a file, " +
   "and opt-in smoke tests that only run behind an explicit flag.";
 
+/**
+ * What blocks in a follow-up round, in code the previous round already read: one definition, shared by the Reviewer and
+ * the Consolidator instructions, so that "changes requested" always names something the Developer must fix now.
+ */
+export const BLOCKING_RULE =
+  "In a follow-up round, a remark on code the previous round already read blocks only when it is one of these: " +
+  "a confirmed behaviour that contradicts the spec, the summary or the human's Feedback; a crash or a bug on a normal path; " +
+  "a test that leaves its sandbox; an earlier finding still not fixed. " +
+  "Docs, naming, style and structure remarks on that code do not block. The Project's own guides may say more about severity, " +
+  "but they do not override this rule in a follow-up round.";
+
+/** The two sections a follow-up round's Review adds to the format; a first round's format is unchanged. */
+const FOLLOW_UP_FORMAT = `- In a follow-up round (the prompt says when it is one), the Review has two more sections:
+    "Earlier findings:" right after the Summary, one line per finding of the previous round: fixed, not fixed, or fixed but broke something (and what);
+    "Non-blocking:" right after the Findings, the remarks that do not change the verdict (or "None.").
+  ${BLOCKING_RULE} Findings then holds only blocking items, and the verdict is "changes requested" only when it holds one.`;
+
 /** A Reviewer Agent's standing instructions, for the Run Note it may write its Review to. */
 export function reviewerInstructions(notePath: string): string {
   return `You are the Reviewer on a Forgequor Run. You read a change and write a Review of it; you never edit it.
@@ -56,7 +73,8 @@ export function reviewerInstructions(notePath: string): string {
     Verdict: pass
 
 - The last line is exactly "Verdict: pass" or "Verdict: changes requested", with nothing after it.
-- Ask for changes only for something the Developer must fix: a bug, a requirement that is missing or wrong, a breach of the repository's standards, a missing or weak test, a test that leaves its sandbox. Style preferences and optional ideas go under Findings without changing the verdict.`;
+- Ask for changes only for something the Developer must fix: a bug, a requirement that is missing or wrong, a breach of the repository's standards, a missing or weak test, a test that leaves its sandbox. Style preferences and optional ideas go under Findings without changing the verdict.
+${FOLLOW_UP_FORMAT}`;
 }
 
 /** What a Reviewer's text said: its body and verdict, or what is wrong with it. */
@@ -137,7 +155,7 @@ ${previous.body}
 
 --- End of the previous round's Review ---
 
-${check}. In this round your Review has one more section than the format above, right after the Summary: "Earlier findings:", one line per finding of that Review, saying fixed, not fixed, or fixed but broke something (and what). Then review in full what changed since that commit: run \`git log ${since}..HEAD --oneline\` and \`git diff ${since}..HEAD\`. The rest of the change was read by the previous round.`;
+${check}, and give their statuses in the "Earlier findings:" section (fixed, not fixed, or fixed but broke something). Then review in full what changed since that commit, with the usual rules: run \`git log ${since}..HEAD --oneline\` and \`git diff ${since}..HEAD\`. The rest of the change was already read by the previous round: there, report as a finding only a blocking defect, and put any other remark under "Non-blocking:".`;
 }
 
 /** What a Review of a Run that was grilled is also read against: the approved spec when there is one, else the confirmed summary. */
@@ -193,7 +211,8 @@ export function consolidatorInstructions(notePath: string): string {
 
 - The last line is exactly "Verdict: pass", "Verdict: changes requested" or "Verdict: disagreement", with nothing after it.
 - "changes requested" when at least one confirmed finding is something the Developer must fix. "pass" when none is.
-- "disagreement" only when the Reviewers truly disagree about something the Developer's change turns on, and the code and the task cannot settle it. Then add, before the verdict line, a line starting with "Recommendation:" that says what you would decide and why; the human decides. Do not use it for a remark you were merely unsure of.`;
+- "disagreement" only when the Reviewers truly disagree about something the Developer's change turns on, and the code and the task cannot settle it. Then add, before the verdict line, a line starting with "Recommendation:" that says what you would decide and why; the human decides. Do not use it for a remark you were merely unsure of.
+${FOLLOW_UP_FORMAT}`;
 }
 
 /** One Review that goes into the Consolidator's. */

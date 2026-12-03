@@ -58,12 +58,12 @@ Every Step attempt records its **Consumption**: input, output, cache write and c
   - Nothing is written while the attempt runs.
 - **Orchestrator decisions** are already Step attempts, so they are covered by the same columns. Nothing is added to the Gate's record.
 - **Backfill.**
-  - Once, at startup after the migrations, every finished attempt with no Consumption and a non-empty log gets it from its Runner's parser.
-  - The backfill records that it ran, so it never scans again.
+  - At startup after the migrations, every finished attempt whose log was never read for its Consumption gets it from its Runner's parser.
+  - Each attempt carries a flag saying its log was read: set when it finishes, and by the backfill even when there is nothing to count. So no attempt is scanned twice.
   - A log it cannot read leaves that attempt without Consumption.
 - **API.**
   - The Run detail's attempts carry their Consumption.
-  - The Run detail carries the Run's total per Runner: token sums, a cost sum over the attempts that have one, and whether any attempt counted is partial.
+  - The front sums the Run's total per Runner from those attempts, since the Run detail already carries every one: token sums, a cost sum over the attempts that have one, and whether any attempt counted is partial.
 - **Front.**
   - The Run detail's front logic formats one line per attempt (`in 2 · out 1.2k · cache write 3.6k · cache read 154k · $0.14`, with "partial" and no cost when partial). It shows the per-Runner total in the header.
   - An attempt with no Consumption shows nothing.

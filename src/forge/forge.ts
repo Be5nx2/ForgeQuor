@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import type pg from "pg";
 import { fallbackCatalog, type RunnerCatalog } from "../runner/catalog.js";
 import type { Runner } from "../runner/runner.js";
+import { toConsumption } from "./consumption.js";
 import { bugfixAgent, bugfixWorkflow, developerAgent, developerWorkflow } from "./developer.js";
 import { createDogfoodNotes } from "./dogfood.js";
 import { createRunNotes, readRunNotes } from "./run-notes.js";
@@ -377,6 +378,7 @@ function toAttempt(r: Record<string, any>): StepAttempt {
     error: r.error,
     quotaResetsAt: r.quota_resets_at,
     eventLog: r.event_log,
+    consumption: toConsumption(r),
   };
 }
 
