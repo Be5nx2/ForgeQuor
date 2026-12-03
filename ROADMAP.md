@@ -67,6 +67,24 @@ A Review round after the first does not know what the previous round said: each 
   - Blocked by: `cr-02`
   - Acceptance: the Review Brief comment Forgequor posts on the pull request has a "Left for later" section gathering the Non-blocking remarks of every round of the last Iteration, deduplicated by the Consolidator's latest Review; the final Gate's evidence links to it; no section when there are none; Forge tests on what publish posts.
 
+### Consumption per Step
+
+The human sees the Claude Quota fall but not what used it; measuring it meant reading raw Step logs (Runs 13 to 25), and an attempt killed by the timeout left no figure at all. Spec: `docs/specs/step-consumption.md`.
+
+- [ ] `sc-01` **Each attempt shows its Consumption**: every Step attempt, the Orchestrator's included, records the tokens it used and its cost, and the Run detail shows them with a total per Runner.
+  - Spec: `docs/specs/step-consumption.md`
+  - Blocked by: none
+  - Acceptance: a migration adds the four token counts (input, output, cache write, cache read), the cost and a partial flag to Step attempts; the Claude Runner reads them from the `result` line, or for an attempt with none sums its `assistant` lines once per message id, partial and without a cost; the Codex Runner sums its `turn.completed` usage with cached input counted as cache read, without a cost; every finished attempt stores it whatever its status; attempts recorded before get theirs once from their stored logs at startup; the Run detail shows one line per attempt and the Run's total per Runner, saying when it includes partial attempts; an attempt with nothing to count shows nothing; Runner tests (result line, killed run, Codex cached input), Forge test (a timed-out attempt stores a partial Consumption), backfill test (runs once), route test, front logic tested, checked in a browser on Run #25.
+
+### One Orchestrator session per Gate
+
+The Orchestrator resumes one session for the whole Run, so each decision rewrites the growing history to the cache: about 0.66 $ per decision on Runs 13 to 25, on Opus. Spec: `docs/specs/orchestrator-session-per-gate.md`, decision in ADR 0010.
+
+- [ ] `osg-01` **Each Gate starts a fresh Orchestrator session, on Sonnet by default**: the Orchestrator decides each Gate from a self-contained briefing that lists its earlier decisions in the Run.
+  - Spec: `docs/specs/orchestrator-session-per-gate.md`
+  - Blocked by: `sc-01` (to measure the change)
+  - Acceptance: each Gate starts a fresh session; its briefing lists the Orchestrator's earlier decisions of the Run (Gate kind, Step, decision, Feedback, reasoning cut to about 500 characters), or says none yet; the retry after an invalid answer resumes that Gate's session, and a lost one there starts fresh with the same briefing; the "session lost" seed path and the Run's stored session are removed (migration), and Runs on Autopilot carry on at their next Gate; the Orchestrator Seat defaults to Sonnet, effort high, saved Seat settings kept; the glossary's Orchestrator entry updated; Forge tests (two Gates, two fresh sessions, the second listing the first decision; invalid-answer retry resumes; default Seat).
+
 ### Autopilot
 
 A Run launched on Autopilot has an Orchestrator (a Seat, Claude Opus by default, one session per Run) answer its Gates with traced Delegated Decisions, Directives given at launch, caps, Hand-backs and a Take over button; the final pull request is always merged by the human. Also a Base branch in New Run. Source: the human's wish to run complete Workflows unattended (grilled 2026-11-28). Spec: `docs/specs/autopilot.md`. ADR 0009.
