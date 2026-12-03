@@ -1876,7 +1876,8 @@ describe("the Consumption of each attempt (sc-01)", () => {
       ).rows[0].id;
     const ids = [await old("claude", claudeLog), await old("codex", codexLog), await old("claude", "not json")].map(Number);
 
-    expect(await backfillConsumption(pool)).toBe(3);
+    // Other tests' attempts closed outside a Step (restart recovery) may be read too: at least these three.
+    expect(await backfillConsumption(pool)).toBeGreaterThanOrEqual(3);
     expect(await backfillConsumption(pool)).toBe(0);
 
     const after = (await forge.getRun(run.id)).attempts.filter((a) => ids.includes(a.id));
