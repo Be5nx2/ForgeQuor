@@ -61,5 +61,9 @@ export function createGhCodeHost(): CodeHost {
     async updatePullRequest({ owner, repo, number, title }) {
       await gh(["pr", "edit", String(number), "--repo", `${owner}/${repo}`, "--title", title]);
     },
+    async listOpenPRBranches({ owner, repo }) {
+      const out = await gh(["pr", "list", "--repo", `${owner}/${repo}`, "--state", "open", "--json", "headRefName", "--limit", "1000"]);
+      return (JSON.parse(out || "[]") as Array<{ headRefName: string }>).map((pr) => pr.headRefName);
+    },
   };
 }
