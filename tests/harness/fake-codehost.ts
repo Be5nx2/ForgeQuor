@@ -74,5 +74,8 @@ export function createFakeCodeHost(): CodeHost & { pullRequests: RecordedPullReq
       pr.title = title;
       updatedPullRequests.push({ owner, repo, number, title });
     },
+    async listOpenPRBranches({ owner, repo }) {
+      return pullRequests.filter((p) => p.owner === owner && p.repo === repo && p.state === "open").map((p) => p.head);
+    },
   };
 }

@@ -205,6 +205,15 @@ export async function createServer(deps: {
     }
   });
 
+  /** GET /api/projects/:id/branches/with-pr  answers `{ default, branches }` filtered to branches that have an open pull request. Calls the remote. */
+  app.get<{ Params: { id: string } }>("/api/projects/:id/branches/with-pr", async (req, reply) => {
+    try {
+      return await deps.forge.listBranchesWithOpenPR(Number(req.params.id));
+    } catch (e: any) {
+      return reply.code(404).send({ error: e.message });
+    }
+  });
+
   app.get<{ Params: { id: string }; Querystring: { baseBranch?: string } }>("/api/projects/:id/art-info", async (req, reply) => {
     try {
       return await deps.forge.artInfo(Number(req.params.id), req.query.baseBranch);

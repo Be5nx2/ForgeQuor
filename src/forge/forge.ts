@@ -131,6 +131,8 @@ export interface Forge {
    * Empty when the remote cannot be reached.
    */
   listBranches(projectId: number): Promise<{ default: string; branches: string[] }>;
+  /** Same as `listBranches` but filtered to branches that have at least one open pull request on the remote. */
+  listBranchesWithOpenPR(projectId: number): Promise<{ default: string; branches: string[] }>;
   /**
    * Brings what New Run and the Workflows page read up to date, in the background of a page (pol-09): asks the remote for
    * its branch names (one round trip) and fetches the main branch and `baseBranch` only when they moved, never every
@@ -1506,6 +1508,18 @@ export function createForge(deps: ForgeDeps): Forge {
       if (!rows[0]) throw new Error(`No Project ${projectId}.`);
       const project = toProject(rows[0]);
       return { default: project.defaultBranch, branches: await branchesOf(project) };
+    },
+
+    async listBranchesWithOpenPR(projectId) {
+      const { rows } = await pool.query(`SELECT ${COLUMNS} FROM projects WHERE id = $1`, [projectId]);
+      if (!rows[0]) throw new Error(`No Project ${projectId}.`);
+      const project = toProject(rows[0]);
+      const [all, openPR] = await Promise.all([
+        branchesOf(project),
+        deps.codeHost.listOpenPRBranches({ owner: project.remoteOwner, repo: project.remoteName }),
+      ]);
+      const withPR = new Set(openPR);
+      return { default: project.defaultBranch, branches: all.filter((b) => withPR.has(b)) };
     },
 
     async refreshProject(projectId, baseBranch) {

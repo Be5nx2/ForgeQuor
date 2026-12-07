@@ -43,6 +43,12 @@ function pickNext(step: number) {
 /** A combine Run's branches, in the order they are applied, and the optional name of the new branch. */
 const combined = ref<string[]>([]);
 const combinedName = ref("");
+/** When true, the branch list is filtered to those with an open PR. */
+const onlyWithPR = ref(false);
+/** Branches known to have an open PR; null until the first fetch. */
+const branchesWithPR = ref<Set<string> | null>(null);
+const fetchingPRBranches = ref(false);
+const prBranchesError = ref("");
 const launchable = computed(() => !!chosen.value && !chosen.value.errors.length && (!asks("branches") || combineProblem(combined.value) === null));
 
 /** The size presets of an Asset Request; "custom" shows the width and height fields. */
@@ -246,6 +252,35 @@ async function loadBranches(id: string): Promise<{ default: string; branches: st
   return getJson<{ default: string; branches: string[] }>(`/api/projects/${id}/branches`).catch(() => null);
 }
 
+async function togglePRFilter() {
+  if (onlyWithPR.value) {
+    onlyWithPR.value = false;
+    return;
+  }
+  onlyWithPR.value = true;
+  if (branchesWithPR.value !== null) return;
+  const id = form.value.projectId;
+  if (!id) return;
+  fetchingPRBranches.value = true;
+  prBranchesError.value = "";
+  try {
+    const result = await getJson<{ default: string; branches: string[] }>(`/api/projects/${id}/branches/with-pr`);
+    if (form.value.projectId === id) branchesWithPR.value = new Set(result.branches);
+  } catch (e: any) {
+    prBranchesError.value = e.message;
+    onlyWithPR.value = false;
+  } finally {
+    fetchingPRBranches.value = false;
+  }
+}
+
+/** Branches shown in the picker: all (minus base) or only those with an open PR. */
+const pickableBranches = computed(() => {
+  const all = branches.value.branches.filter((x) => x !== form.value.baseBranch);
+  if (!onlyWithPR.value || branchesWithPR.value === null) return all;
+  return all.filter((b) => branchesWithPR.value!.has(b));
+});
+
 /** Brings the Project's branches, Workflows and art up to date behind what is shown, and rereads them if anything moved. */
 async function freshenProject() {
   const id = form.value.projectId;
@@ -274,6 +309,9 @@ watch(
     branches.value = { default: "", branches: [] };
     form.value.baseBranch = "";
     combined.value = [];
+    onlyWithPR.value = false;
+    branchesWithPR.value = null;
+    prBranchesError.value = "";
     if (id) {
       const found = await loadBranches(id);
       if (form.value.projectId !== id) return;
@@ -348,9 +386,13 @@ watch(
           <span class="hint">A few words are enough: the Griller will ask the rest.</span>
         </div>
         <div v-if="asks('branches')" class="field">
-          <span id="nr-combine" class="label">Branches to combine</span>
+          <span class="combine-label-row">
+            <span id="nr-combine" class="label">Branches to combine</span>
+            <button type="button" class="btn btn-ghost btn-xs" :aria-pressed="onlyWithPR" :disabled="fetchingPRBranches" @click="togglePRFilter">{{ fetchingPRBranches ? "Loading…" : onlyWithPR ? "All branches" : "PRs only" }}</button>
+          </span>
+          <span v-if="prBranchesError" class="error">{{ prBranchesError }}</span>
           <ul class="plain combine-pick" aria-labelledby="nr-combine">
-            <li v-for="b in branches.branches.filter((x) => x !== form.baseBranch)" :key="b">
+            <li v-for="b in pickableBranches" :key="b">
               <label><input type="checkbox" :checked="combined.includes(b)" @change="combined = toggleBranch(combined, b)" /> <code>{{ b }}</code></label>
             </li>
           </ul>
@@ -552,6 +594,9 @@ fieldset.asset-request input[type="checkbox"] { flex: none; }
 fieldset.asset-request input[type="number"] { width: 5rem; }
 fieldset.asset-request .btn { align-self: flex-start; }
 .add-asset { align-self: flex-start; }
+.combine-label-row { display: flex; align-items: center; gap: var(--sp-3); }
+.combine-label-row .label { flex: 1; }
+.btn-xs { padding: 0.15rem 0.5rem; font-size: var(--fs-xs); }
 .combine-pick { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding: 0; max-height: 14rem; overflow-y: auto; }
 .combine-pick label { display: flex; align-items: center; gap: var(--sp-2); font-weight: normal; margin: 0; cursor: pointer; }
 .combine-pick input[type="checkbox"] { width: auto; margin: 0; flex: none; }

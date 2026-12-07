@@ -32,4 +32,6 @@ export interface CodeHost {
   openPullRequestOf(input: { owner: string; repo: string; branch: string }): Promise<{ number: number; title: string } | null>;
   /** Updates the title of an existing pull request. */
   updatePullRequest(input: { owner: string; repo: string; number: number; title: string }): Promise<void>;
+  /** All head branch names that have an open pull request on the repository, regardless of target. */
+  listOpenPRBranches(input: { owner: string; repo: string }): Promise<string[]>;
 }
