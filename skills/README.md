@@ -9,7 +9,7 @@
 ## Tracker-agnostic by design
 Shared skills never hard-code where specs/tickets live. They read `docs/agents/issue-tracker.md` in the current project, which maps
 operations ("publish a spec", "publish tickets", "fetch", "resolve", "labels") to concrete actions.
-Templates in `shared/trackers/`: `local-roadmap.md` (Forgequor: ROADMAP.md + CHANGELOG.md + docs/specs/), `codecks.md` (game projects).
+Templates in `shared/trackers/`: `local-roadmap.md` (Forgequor: ROADMAP.md + CHANGELOG.md + docs/specs/), `codecks.md` (game projects), `github-issues.md` (Projects tracked in GitHub Issues, through `gh`). Copy one to the Project's `docs/agents/issue-tracker.md` and fill in its placeholders.
 
 Sources adapted from Matt Pocock's MIT skills (`LICENSE-mattpocock`). The generated `.claude/skills/` and `.agents/skills/` are git-ignored: run `scripts/link-skills.sh` after cloning and after any skill change.
 

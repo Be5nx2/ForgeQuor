@@ -16,7 +16,7 @@ Principles: model-agnostic (runners behind one interface), engine-agnostic (Godo
 
 - Language: code, commits and docs in English; chat with the user in French.
 - Shared vocabulary lives in `GLOSSARY.md`; decisions in `docs/adr/`. Use glossary terms in names and prose.
-- Tracking is local files: @ROADMAP.md, @CHANGELOG.md, specs in `docs/specs/`. Conventions: @docs/agents/issue-tracker.md, @docs/agents/domain.md. Shared skills read that file, so they stay tracker-agnostic; generated game projects use a Codecks variant (`skills/shared/trackers/codecks.md`).
+- Tracking is local files: @ROADMAP.md, @CHANGELOG.md, specs in `docs/specs/`. Conventions: @docs/agents/issue-tracker.md, @docs/agents/domain.md. Shared skills read that file, so they stay tracker-agnostic; generated game projects use a Codecks variant (`skills/shared/trackers/codecks.md`), projects tracked on GitHub a GitHub Issues one (`skills/shared/trackers/github-issues.md`).
 - Prefer deep modules with small interfaces; test through the interface (see `codebase-design`, `tdd`).
 - Never commit secrets. Never run destructive git commands (guardrails skill available).
 
