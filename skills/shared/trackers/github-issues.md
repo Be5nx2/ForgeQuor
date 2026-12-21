@@ -43,8 +43,8 @@ The spec issue holds no copy of the spec, only a one-line problem statement and 
 | "fetch the ticket" | `gh issue view <n> --comments`; its spec: `gh issue view <n> --json parent`, then the spec issue and the file it links |
 | "comment" | `gh issue comment <n> --body-file <file>` |
 | "claim / start" | `gh issue edit <n> --add-assignee @me` |
-| "close / resolve" | the pull request body says `Closes #<n>` (one line per ticket); the merge closes it. Check the boxes of the acceptance criteria met before. A pull request into another branch than the default one closes nothing: close by hand after the merge, `gh issue close <n> --comment "Done in #<pr>"` |
-| "wontfix" | `gh issue close <n> --reason "not planned" --comment "<why>"` after the label |
+| "close / resolve" | the pull request body says `Closes #<n>` (one line per ticket); the merge closes it. An integration branch's pull request (`implement-spec`) lists every ticket and the spec issue. Check the boxes of the acceptance criteria met before. A pull request into another branch than the default one closes nothing: close by hand after the merge, `gh issue close <n> --comment "Done in #<pr>"` |
+| "wontfix" | `gh issue edit <n> --add-label wontfix`, then `gh issue close <n> --reason "not planned" --comment "<why>"` |
 | "frontier" | open, unassigned issues whose blockers are all closed, query below |
 
 Refer to issues as `#<n>` in commits and pull requests; GitHub links them.
