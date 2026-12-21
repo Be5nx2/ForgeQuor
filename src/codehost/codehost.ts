@@ -20,8 +20,8 @@ export interface PullRequestRef {
 export interface CodeHost {
   /** Opens a pull request, ready for review. Rejects with the host's error message. */
   openPullRequest(input: PullRequestInput): Promise<PullRequestRef>;
-  /** Posts a comment on a pull request. */
-  comment(input: { owner: string; repo: string; number: number; body: string }): Promise<void>;
+  /** Posts a comment on a pull request. Resolves to the comment's link, or null when the host gives none. */
+  comment(input: { owner: string; repo: string; number: number; body: string }): Promise<string | null>;
   /** Closes a pull request without merging it. The branch is left alone. */
   closePullRequest(input: { owner: string; repo: string; number: number }): Promise<void>;
   /** Deletes a branch from the remote repository. A branch that is already gone counts as deleted. */

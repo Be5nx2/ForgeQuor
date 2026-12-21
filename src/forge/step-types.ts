@@ -1,6 +1,7 @@
 import type { StepOutcome, StepTypeModule } from "./engine.js";
 import { headOf, sweepForbiddenChanges, type MayChange } from "./deliverables.js";
 import { checksToRun, describeFailure, passed, runChecks, type CheckOutcome } from "./checks.js";
+import { leftForLaterSection } from "./left-for-later.js";
 import { reviewSection } from "./review.js";
 import { requireSeat, type SeatName } from "./seats.js";
 import { runAgentStep } from "./step.js";
@@ -166,9 +167,9 @@ export function publishStepType(publicationOf: (run: WorkflowContext["run"]) => 
       return stop;
     }
     const written = publication ? await publication.brief(ctx) : (readReviewBrief(ctx.worktreePath) ?? "The Developer wrote no Review Brief for this pull request.");
-    // A Run that was reviewed says what the Review found, after what the Developer wrote.
-    const section = reviewSection(await ctx.records.finalReview());
-    const brief = section ? `${written.trimEnd()}\n\n${section}` : written;
+    // A Run that was reviewed says what the Review found, after what the Developer wrote, then what it left for later.
+    const sections = [reviewSection(await ctx.records.finalReview()), leftForLaterSection(await ctx.records.iterationFinalReviews())].filter(Boolean);
+    const brief = sections.length ? [written.trimEnd(), ...sections].join("\n\n") : written;
     const pr = await ctx.publishPullRequest(() => brief);
     return pr ? done : stop;
   },

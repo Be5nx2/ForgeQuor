@@ -31,7 +31,10 @@ export function createGhCodeHost(): CodeHost {
       return { number: Number(match[2]), url: match[1]! };
     },
     async comment({ owner, repo, number, body }) {
-      await gh(["pr", "comment", String(number), "--repo", `${owner}/${repo}`, "--body-file", "-"], body);
+      // `gh pr comment` prints the new comment's link on its last line.
+      const out = await gh(["pr", "comment", String(number), "--repo", `${owner}/${repo}`, "--body-file", "-"], body);
+      const link = out.split("\n").at(-1)?.trim() ?? "";
+      return /^https:\/\/\S+$/.test(link) ? link : null;
     },
     async closePullRequest({ owner, repo, number }) {
       await gh(["pr", "close", String(number), "--repo", `${owner}/${repo}`]);

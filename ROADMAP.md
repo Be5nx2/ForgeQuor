@@ -62,7 +62,7 @@ A Review round after the first does not know what the previous round said: each 
   - Spec: `docs/specs/converging-review.md`
   - Blocked by: `cr-01`
   - Acceptance: one definition of blocking, shared by the Reviewer and the Consolidator instructions (a confirmed behaviour contradicting the spec, the summary or the human's Feedback; a crash or a bug on a normal path; a test that leaves its sandbox; an earlier finding still not fixed), which the Project's guides do not override in a follow-up round; two optional Review sections, `Earlier findings:` and `Non-blocking:`, read as plain text in the body; "changes requested" only when Findings holds a blocking item; a Consolidator disagreement works as today; Forge tests (a follow-up round with only Non-blocking remarks and a pass verdict ends the loop; one with an earlier finding not fixed sends the Developer back with it); checked in a browser (a round's tab shows which earlier findings it closed).
-- [ ] `cr-03` **Non-blocking remarks at the final Gate**: the human finds every remark left for later in one place, without opening each round.
+- [x] `cr-03` **Non-blocking remarks at the final Gate**: the human finds every remark left for later in one place, without opening each round.
   - Spec: `docs/specs/converging-review.md`
   - Blocked by: `cr-02`
   - Acceptance: the Review Brief comment Forgequor posts on the pull request has a "Left for later" section gathering the Non-blocking remarks of every round of the last Iteration, deduplicated by the Consolidator's latest Review; the final Gate's evidence links to it; no section when there are none; Forge tests on what publish posts.

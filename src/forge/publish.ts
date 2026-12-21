@@ -37,8 +37,8 @@ export async function publishPullRequest(ctx: PublishContext, brief: () => strin
     return null;
   }
   if (!(await records.briefPosted())) {
-    await ctx.codeHost.comment({ owner: project.remoteOwner, repo: project.remoteName, number: pr.number, body: brief() });
-    await records.markBriefPosted();
+    const link = await ctx.codeHost.comment({ owner: project.remoteOwner, repo: project.remoteName, number: pr.number, body: brief() });
+    await records.markBriefPosted(link);
     ctx.changed();
   }
   return pr;

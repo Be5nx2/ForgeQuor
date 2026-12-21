@@ -72,6 +72,8 @@ export interface RunRecords {
   recordReview(review: NewReview): Promise<void>;
   /** The Review the Run last acted on, or null when it had none: the Review Brief summarises it. */
   finalReview(): Promise<Review | null>;
+  /** The final Review of every round of the current Iteration, oldest first: what the Review left for later is read from them. */
+  iterationFinalReviews(): Promise<Review[]>;
   /**
    * The final Review of the round before `attempt` of the review Step `stepId`, which a follow-up round starts from. Null
    * for the first round of an Iteration, the first after the human decided the Step's review Gate, and after a Review that
@@ -90,7 +92,10 @@ export interface RunRecords {
   recordPullRequest(number: number, url: string): Promise<void>;
   /** Whether the Review Brief was already posted on the pull request. */
   briefPosted(): Promise<boolean>;
-  markBriefPosted(): Promise<void>;
+  /** Marks the Review Brief posted, with the link to its comment when the code host gave one. */
+  markBriefPosted(link?: string | null): Promise<void>;
+  /** The link to the Review Brief posted in this Iteration (its comment's, else the pull request's), or null when none was posted. */
+  briefLink(): Promise<string | null>;
 }
 
 export function toReview(r: Record<string, any>): Review {
@@ -225,6 +230,10 @@ export function createRunRecords(pool: pg.Pool, runId: number, iteration: number
       const { rows } = await pool.query("SELECT * FROM reviews WHERE run_id = $1 AND final ORDER BY id DESC LIMIT 1", [runId]);
       return rows[0] ? toReview(rows[0]) : null;
     },
+    async iterationFinalReviews() {
+      const { rows } = await pool.query("SELECT * FROM reviews WHERE run_id = $1 AND iteration = $2 AND final ORDER BY id", [runId, iteration]);
+      return rows.map(toReview);
+    },
     async previousRound(stepId, attempt) {
       const { rows } = await pool.query(
         `SELECT * FROM reviews WHERE run_id = $1 AND iteration = $2 AND step_id = $3 AND final AND attempt < $4
@@ -261,8 +270,12 @@ export function createRunRecords(pool: pg.Pool, runId: number, iteration: number
       const { rows } = await pool.query("SELECT brief_posted FROM runs WHERE id = $1", [runId]);
       return rows[0].brief_posted;
     },
-    async markBriefPosted() {
-      await pool.query("UPDATE runs SET brief_posted = true WHERE id = $1", [runId]);
+    async markBriefPosted(link) {
+      await pool.query("UPDATE runs SET brief_posted = true, brief_url = $2 WHERE id = $1", [runId, link ?? null]);
+    },
+    async briefLink() {
+      const { rows } = await pool.query("SELECT brief_posted, brief_url, pr_url FROM runs WHERE id = $1", [runId]);
+      return rows[0].brief_posted ? (rows[0].brief_url ?? rows[0].pr_url ?? null) : null;
     },
   };
 }

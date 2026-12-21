@@ -20,7 +20,7 @@ const handBack = computed(() => handBackText(props.gate));
     <component :is="nested ? 'h3' : 'h2'">{{ gateTitle(gate) }} <span class="n">Iteration {{ gate.iteration }}</span></component>
     <p class="muted">{{ gate.kind === "asset" && gate.decidedAt ? `${gate.verdicts.length} ${gate.verdicts.length === 1 ? "Asset" : "Assets"} judged.` : gate.reason }}</p>
     <article v-if="gate.evidence && asDoc" class="doc" aria-label="Spec"><Markdown :text="gate.evidence" /></article>
-    <Markdown v-else-if="gate.evidence && (gate.kind === 'spec' || gate.kind === 'conversation')" :text="gate.evidence" />
+    <Markdown v-else-if="gate.evidence && (gate.kind === 'spec' || gate.kind === 'conversation' || gate.kind === 'final')" :text="gate.evidence" />
     <details v-else-if="gate.evidence" :open="gate.kind !== 'review' && !nested"><summary>{{ gate.kind === "review" ? "What each side said" : "Evidence" }}</summary><pre>{{ gate.evidence }}</pre></details>
     <p v-if="gate.decidedAt" class="muted">
       <StatusChip :status="gateStatus(gate.decision ?? 'abandon')" /> {{ new Date(gate.decidedAt).toLocaleString() }}
