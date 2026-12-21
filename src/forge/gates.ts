@@ -1,5 +1,6 @@
 import type pg from "pg";
 import { InvalidInputError } from "./errors.js";
+import { leftForLaterEvidence } from "./left-for-later.js";
 import type { WorkflowContext } from "./workflow.js";
 import type { Gate, GateAction, GateKind, Verdict } from "./types.js";
 
@@ -87,6 +88,7 @@ export const finalGate: GateKindModule = {
   label: "A final Gate",
   actions: ["approve", "reject", "abandon"],
   reason: "The Developer finished.",
+  evidence: leftForLaterEvidence,
   async decide(_gate, { action, feedback }) {
     if (action === "abandon") return { next: "abandon" };
     if (action === "approve") return { next: "approve" };

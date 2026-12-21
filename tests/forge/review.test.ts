@@ -1050,3 +1050,93 @@ describe("a loop's limit", () => {
     expect(run.steps.filter((s) => s.onReject).map((s) => [s.id, s.rejections])).toEqual([["checks", 1], ["review", 2], ["final", 0]]);
   });
 });
+
+describe("Non-blocking remarks at the final Gate (cr-03)", () => {
+  const asked = review("changes requested", "Summary: No test.\n\nFindings:\n- fix.txt:1 - the reproducing test is missing.\n\nDoubts: None.");
+  /** A follow-up round's Review with its verdict and these Non-blocking remarks ("None." when there are none). */
+  const followUp = (verdict: string, remarks: string[], findings = "- None.") =>
+    review(verdict, `Summary: Round.\n\nEarlier findings:\n- fix.txt:1 - the reproducing test is missing: fixed.\n\nFindings:\n${findings}\n\nNon-blocking:\n${remarks.length ? remarks.map((r) => `- ${r}`).join("\n") : "- None."}\n\nDoubts: None.`);
+  const briefOf = (n = 0) => codeHost.pullRequests[0]!.comments[n]!;
+  const leftForLater = (brief: string) => brief.split("## Left for later")[1] ?? "";
+  const finalGate = (run: RunDetail) => run.gates.find((g) => g.kind === "final" && !g.decidedAt)!;
+
+  it("gathers in the Review Brief the Non-blocking remarks of every round of the Iteration, each once", async () => {
+    const { project: p } = await project();
+    claude.use(
+      script([
+        asked,
+        followUp("changes requested", ["docs/README.md - the index lacks a row for the fix.", "src/jump.ts:3 - `n` could be named `jumps`."], "- fix.txt:2 - the fix breaks the wall jump."),
+        followUp("pass", ["docs/README.md - the index lacks a row for the fix.", "CHANGELOG.md - no line for the fix."]),
+      ]),
+    );
+
+    await bugfix(p);
+
+    const section = leftForLater(briefOf());
+    expect(section).toContain("docs/README.md - the index lacks a row for the fix.");
+    expect(section).toContain("src/jump.ts:3 - `n` could be named `jumps`.");
+    expect(section).toContain("CHANGELOG.md - no line for the fix.");
+    expect(section.split("the index lacks a row").length - 1).toBe(1);
+    // Findings are not left for later: they sent the Developer back.
+    expect(section).not.toContain("breaks the wall jump");
+  });
+
+  it("has no Left for later section when no round left a Non-blocking remark", async () => {
+    const { project: p } = await project();
+    claude.use(script([asked, followUp("pass", [])]));
+
+    const run = await bugfix(p);
+
+    expect(briefOf()).toContain("## Review (pass)");
+    expect(briefOf()).not.toContain("Left for later");
+    expect(finalGate(run).evidence ?? "").not.toContain("Left for later");
+  });
+
+  it("links the final Gate's evidence to the Review Brief comment that holds them", async () => {
+    const { project: p } = await project();
+    claude.use(script([asked, followUp("pass", ["docs/README.md - the index lacks a row for the fix."])]));
+
+    const run = await bugfix(p);
+
+    const evidence = finalGate(run).evidence!;
+    expect(evidence).toContain("Left for later");
+    expect(evidence).toContain(`${codeHost.pullRequests[0]!.url}#issuecomment-1`);
+    expect(evidence).toContain("docs/README.md - the index lacks a row for the fix.");
+  });
+
+  it("gathers only the last Iteration's rounds", async () => {
+    const { project: p } = await project();
+    claude.use(script([asked, followUp("pass", ["docs/README.md - the index lacks a row for the fix."]), asked, followUp("pass", ["CHANGELOG.md - no line for the wall jump."])]));
+    const first = await bugfix(p);
+
+    await forge.decideGate({ gateId: finalGate(first).id, action: "reject", feedback: "Also cover the wall jump." });
+    await forge.whenIdle();
+
+    const second = leftForLater(briefOf(1));
+    expect(second).toContain("CHANGELOG.md - no line for the wall jump.");
+    expect(second).not.toContain("the index lacks a row");
+    const run = await forge.getRun(first.id);
+    expect(finalGate(run).evidence).toContain(`${codeHost.pullRequests[0]!.url}#issuecomment-2`);
+  });
+
+  it("in a duo Run, takes the remarks the Consolidator kept, not those only a Reviewer made", async () => {
+    const { project: p } = await project();
+    const consolidated = (verdict: string, remarks: string[]) =>
+      review(verdict, `Summary: Checked.\n\nFindings:\n${verdict === "pass" ? "- None." : "- fix.txt:1 - the reproducing test is missing."}\n\nNon-blocking:\n${remarks.length ? remarks.map((r) => `- ${r}`).join("\n") : "- None."}\n\nDropped: None.\n\nDoubts: None.`);
+    let c = 0;
+    claude.use((step) => {
+      if (isReviewer(step)) return { status: "succeeded", summary: followUp("pass", ["src/jump.ts:3 - only Reviewer A minds the name."]) };
+      if (isConsolidator(step)) return { status: "succeeded", summary: c++ === 0 ? consolidated("changes requested", []) : consolidated("pass", ["docs/README.md - the index lacks a row for the fix."]) };
+      writeFileSync(join(step.cwd, "fix.txt"), `fix ${claude.steps.length}\n`);
+      writeFileSync(join(step.cwd, ".forgequor", "review-brief.md"), "What the Developer did.\n");
+    });
+    codex.use(() => ({ status: "succeeded", summary: followUp("pass", ["docs/README.md - the index lacks a row for the fix."]) }));
+
+    await bugfix(p, { review: "duo" });
+
+    const section = leftForLater(briefOf());
+    expect(section).toContain("docs/README.md - the index lacks a row for the fix.");
+    expect(section.split("the index lacks a row").length - 1).toBe(1);
+    expect(section).not.toContain("only Reviewer A minds the name");
+  });
+});

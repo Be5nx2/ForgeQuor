@@ -51,7 +51,9 @@ export function createFakeCodeHost(): CodeHost & { pullRequests: RecordedPullReq
       return { number, url };
     },
     async comment({ number, body }) {
-      pullRequests.find((p) => p.number === number)!.comments.push(body);
+      const pr = pullRequests.find((p) => p.number === number)!;
+      pr.comments.push(body);
+      return `${pr.url}#issuecomment-${pr.comments.length}`;
     },
     async closePullRequest({ number }) {
       pullRequests.find((p) => p.number === number)!.state = "closed";
