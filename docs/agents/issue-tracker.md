@@ -29,4 +29,4 @@ Forgequor is tracked with plain files, no external tracker.
 
 Frontier = unchecked items whose blockers are all checked. Resolving also adds a line under `Unreleased` in `CHANGELOG.md`.
 
-Other trackers (Codecks for game projects): templates in `skills/shared/trackers/`.
+Other trackers (Codecks for game projects, GitHub Issues): templates in `skills/shared/trackers/`.

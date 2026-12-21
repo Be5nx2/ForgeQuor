@@ -218,6 +218,15 @@ In Run #23 (Yet-Another-Platformer, fire bar, 2026-12-01) no Claude Agent opened
   - Acceptance: the Developer's instructions (the `bugfixer` included) say that before the Review Brief it goes through the task, the spec and the Implementation Plan requirement by requirement and checks each is done and wired in, not only declared; brings every doc the repository asks it to keep (companion docs, indexes, diagrams, decision records) in line with the code; re-reads the repository's rules and its Role Guides against its diff; and fixes what it finds; Run #23's sixth Review (spec §7 answers, docs index, `CONTEXT.md`, diagram arrow, an `ignite` cue never wired) is the reference example; a Forge test reads the instructions given to the Developer.
   - Not done here: later Review rounds checking the previous findings rather than finding new old ones (Dogfood Note #19, to investigate).
 
+### Trackers
+
+The shared skills read the Project's `docs/agents/issue-tracker.md`, with a template for local files and one for Codecks. Personal projects are moving to GitHub Issues, starting with Anvil (a Godot kit for agents), which tracks its work there from its first ticket. Found while orchestrating; no spec.
+
+- [x] `trk-01` **A GitHub Issues tracker template**: a Project tracked in GitHub Issues gets its specs, tickets, blocking, triage and frontier from the shared skills through `gh`.
+  - Spec: none (found while orchestrating, 2026-12-21)
+  - Blocked by: none
+  - Acceptance: `skills/shared/trackers/github-issues.md` maps every operation the shared skills ask for (publish a spec, publish tickets, sub-issue of the parent, blocked by, fetch, comment, claim, resolve, wontfix, frontier, triage labels, wayfinding) to `gh` commands, in the shape of the other templates; a spec is a `docs/specs/<slug>.md` file linked from an issue labelled `spec`, with why; tickets are sub-issues of the spec issue with the native blocked-by relation, a `Blocked by: #n` line and the acceptance criteria as a checklist; resolving closes the issue through `Closes #n` in the pull request; triage uses labels, created by a setup command; the frontier is a query of open, unassigned issues whose blockers are all closed; it says where the repository's owner and name come from and that `gh auth status` must pass; `skills/README.md`, `skills/godot/README.md`, `docs/agents/issue-tracker.md` and `CLAUDE.md` list it.
+
 ## Icebox
 
 - Child Runs: a feature Run splitting its spec into one Run per ticket (ADR 0001).
